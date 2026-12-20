@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -57,6 +58,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -131,6 +133,7 @@ fun AIChatScreen(
     onShowStoredXml: (String, String) -> Unit,
     onDismissXmlPreview: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onStopGeneration: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenArchive: () -> Unit = {},
     onExportChat: (Long, ConversationExportFormat) -> Unit = { _, _ -> },
@@ -741,10 +744,30 @@ fun AIChatScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(8.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(8.dp)
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    Text(strings.aiThinking, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = strings.aiThinking,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = onStopGeneration,
+                                        modifier = Modifier.testTag("aichat_thinking_stop_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Stop,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.stopGeneration, color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
@@ -771,20 +794,35 @@ fun AIChatScreen(
                             .testTag("aichat_input")
                     )
                     Spacer(Modifier.width(8.dp))
-                    FilledIconButton(
-                        onClick = {
-                            val q = draftInput.trim()
-                            if (q.isNotEmpty()) {
-                                draftInput = ""
-                                onSendMessage(q)
-                            }
-                        },
-                        enabled = draftInput.isNotBlank() && !isSending && isAiConfigured,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("aichat_send_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
+                    if (isSending) {
+                        FilledIconButton(
+                            onClick = onStopGeneration,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("aichat_stop_button")
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = strings.stopGeneration)
+                        }
+                    } else {
+                        FilledIconButton(
+                            onClick = {
+                                val q = draftInput.trim()
+                                if (q.isNotEmpty()) {
+                                    draftInput = ""
+                                    onSendMessage(q)
+                                }
+                            },
+                            enabled = draftInput.isNotBlank() && isAiConfigured,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("aichat_send_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
+                        }
                     }
                 }
             }

@@ -1,10 +1,14 @@
 package com.example.data.ai
 
 import android.util.Log
+import com.example.data.ai.local.LocalAiMode
+import com.example.data.ai.local.LocalLlmRunner
+import com.example.data.ai.local.LocalModelPromptBudget
 import com.example.data.local.AiChatMessageEntity
 import com.example.data.local.AiContextMode
 import com.example.data.local.AiProviderType
 import com.example.data.preferences.AppSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,11 +40,16 @@ private data class ModelSelfReportedLimits(
 )
 
 class AiSearchClient(
-    private val retrofitProvider: DynamicAiRetrofitProvider = DynamicAiRetrofitProvider()
+    private val retrofitProvider: DynamicAiRetrofitProvider = DynamicAiRetrofitProvider(),
+    private val localLlmRunner: LocalLlmRunner? = null
 ) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val xmlTextMediaType = "text/plain; charset=utf-8".toMediaType()
+
+    fun cancelLocalGeneration() {
+        localLlmRunner?.cancelActiveGeneration()
+    }
 
     suspend fun askWithSearchContext(
         settings: AppSettings,
@@ -51,8 +60,17 @@ class AiSearchClient(
         isPersian: Boolean,
         fileUploadPayload: String? = null
     ): Result<AiParsedSearchResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(settings.isAiConfigured) {
+        val localModel = settings.activeLocalModel
+        val canUseLocal = localLlmRunner != null && localModel != null && settings.localAiMode != LocalAiMode.CLOUD_ONLY
+        if (settings.localAiMode == LocalAiMode.LOCAL_ONLY) {
+            return@withContext runLocalSearch(settings, userQuestion, contextPayload, isPersian)
+        }
+        if (!settings.isCloudAiConfigured && canUseLocal) {
+            return@withContext runLocalSearch(settings, userQuestion, contextPayload, isPersian)
+        }
+
+        val cloudResult = runCatching {
+            require(settings.isCloudAiConfigured) {
                 if (isPersian) "تنظیمات API هوش مصنوعی کامل نیست." else "AI API settings are incomplete."
             }
             require(isValidHttpUrl(settings.aiBaseUrl)) {
@@ -107,8 +125,19 @@ class AiSearchClient(
 
             AiXmlResponseParser.parse(rawResponseText)
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             Log.e("AiSearchClient", "AI request failed: ${err.message}")
         }
+        if (cloudResult.isFailure && canUseLocal && settings.localAiMode == LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK) {
+            return@withContext runLocalSearch(
+                settings = settings,
+                userQuestion = userQuestion,
+                contextPayload = contextPayload,
+                isPersian = isPersian,
+                fallbackReason = cloudResult.exceptionOrNull()?.localizedMessage
+            )
+        }
+        cloudResult
     }
 
     suspend fun askWithStructuredXmlPrompt(
@@ -120,8 +149,27 @@ class AiSearchClient(
         fileUploadXmlPayload: String? = null,
         userQuestionForFileMode: String = ""
     ): Result<AiParsedSearchResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(settings.isAiConfigured) {
+        val localModel = settings.activeLocalModel
+        val canUseLocal = localLlmRunner != null && localModel != null && settings.localAiMode != LocalAiMode.CLOUD_ONLY
+        if (settings.localAiMode == LocalAiMode.LOCAL_ONLY) {
+            return@withContext runLocalSearch(
+                settings,
+                userQuestionForFileMode.ifBlank { "Analyze the messages and answer in detail." },
+                structuredXmlPrompt,
+                isPersian
+            )
+        }
+        if (!settings.isCloudAiConfigured && canUseLocal) {
+            return@withContext runLocalSearch(
+                settings,
+                userQuestionForFileMode.ifBlank { "Analyze the messages and answer in detail." },
+                structuredXmlPrompt,
+                isPersian
+            )
+        }
+
+        val cloudResult = runCatching {
+            require(settings.isCloudAiConfigured) {
                 if (isPersian) "تنظیمات API هوش مصنوعی کامل نیست." else "AI API settings are incomplete."
             }
             require(isValidHttpUrl(settings.aiBaseUrl)) {
@@ -172,8 +220,19 @@ class AiSearchClient(
 
             AiXmlResponseParser.parse(rawResponseText)
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             Log.e("AiSearchClient", "Structured XML AI request failed: ${err.message}")
         }
+        if (cloudResult.isFailure && canUseLocal && settings.localAiMode == LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK) {
+            return@withContext runLocalSearch(
+                settings = settings,
+                userQuestion = userQuestionForFileMode.ifBlank { "Analyze the messages and answer." },
+                contextPayload = structuredXmlPrompt,
+                isPersian = isPersian,
+                fallbackReason = cloudResult.exceptionOrNull()?.localizedMessage
+            )
+        }
+        cloudResult
     }
 
     suspend fun summarizeConversation(
@@ -182,8 +241,14 @@ class AiSearchClient(
         messages: List<AiChatMessageEntity>,
         isPersian: Boolean
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(settings.isAiConfigured) {
+        val localModel = settings.activeLocalModel
+        val canUseLocal = localLlmRunner != null && localModel != null && settings.localAiMode != LocalAiMode.CLOUD_ONLY
+        if (settings.localAiMode == LocalAiMode.LOCAL_ONLY || (!settings.isCloudAiConfigured && canUseLocal)) {
+            return@withContext runLocalSummarize(settings, topicTitle, messages, isPersian)
+        }
+
+        val cloudResult = runCatching {
+            require(settings.isCloudAiConfigured) {
                 if (isPersian) "تنظیمات API هوش مصنوعی کامل نیست." else "AI API settings are incomplete."
             }
             require(isValidHttpUrl(settings.aiBaseUrl)) {
@@ -228,6 +293,101 @@ class AiSearchClient(
             AiXmlResponseParser.stripLeakedXmlTags(raw).ifBlank { raw.trim() }
         }.onFailure { err ->
             Log.e("AiSearchClient", "AI summarize failed: ${err.message}")
+        }
+        if (cloudResult.isFailure && canUseLocal && settings.localAiMode == LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK) {
+            return@withContext runLocalSummarize(settings, topicTitle, messages, isPersian)
+        }
+        cloudResult
+    }
+
+    suspend fun testLocalModel(settings: AppSettings, isPersian: Boolean): Result<String> = withContext(Dispatchers.IO) {
+        val runner = localLlmRunner
+            ?: return@withContext Result.failure(IllegalStateException(if (isPersian) "موتور لوکال در دسترس نیست." else "Local LLM engine unavailable."))
+        val model = settings.activeLocalModel
+            ?: return@withContext Result.failure(IllegalStateException(if (isPersian) "ابتدا یک مدل لوکال دانلود یا انتخاب کنید." else "Download or select a local model first."))
+        val sys = if (isPersian) {
+            "تو یک دستیار هوشمند فارسی‌زبان روی گوشی هستی. خیلی کوتاه پاسخ بده."
+        } else {
+            "You are a compact on-device assistant. Reply briefly."
+        }
+        val prompt = if (isPersian) {
+            "سلام! در یک جمله کوتاه بگو آماده‌ای و زبان فارسی را متوجه می‌شوی."
+        } else {
+            "Hi! Confirm in one short sentence that you are running locally and ready."
+        }
+        runner.generate(model, sys, prompt)
+    }
+
+    private suspend fun runLocalSearch(
+        settings: AppSettings,
+        userQuestion: String,
+        contextPayload: String,
+        isPersian: Boolean,
+        fallbackReason: String? = null
+    ): Result<AiParsedSearchResponse> {
+        val runner = localLlmRunner
+            ?: return Result.failure(IllegalStateException(if (isPersian) "موتور هوش مصنوعی لوکال در دسترس نیست." else "Local AI engine unavailable."))
+        val model = settings.activeLocalModel
+            ?: return Result.failure(IllegalStateException(if (isPersian) "هیچ مدل لوکالی نصب نشده است." else "No local model installed."))
+
+        val trimmedCtx = LocalModelPromptBudget.trimContextForLocalModel(contextPayload, model.contextTokens)
+        val systemPrompt = if (isPersian) {
+            "تو یک دستیار هوشمند آفلاین برای تحلیل پیامک‌ها و اعلان‌ها هستی. پاسخ را به فارسی شفاف، دقیق و کوتاه با Markdown بنویس و هیچ تگ XML برنگردان."
+        } else {
+            "You are an offline mobile assistant analyzing SMS and notification messages. Reply clearly and concisely in Markdown without XML tags."
+        }
+        val userPrompt = buildString {
+            append(if (isPersian) "سوال کاربر: " else "User question: ").append(userQuestion).append("\n\n")
+            if (trimmedCtx.isNotBlank()) {
+                append(if (isPersian) "پیام‌ها و داده‌های مرتبط:\n" else "Relevant messages:\n")
+                append(trimmedCtx)
+            }
+        }
+        return runner.generate(model, systemPrompt, userPrompt).map { raw ->
+            val clean = AiXmlResponseParser.stripLeakedXmlTags(raw).ifBlank { raw.trim() }
+            val badge = if (isPersian) {
+                if (fallbackReason != null) {
+                    "⚡ **پاسخ آفلاین (${model.displayName})** — *API در دسترس نبود*"
+                } else {
+                    "⚡ **پاسخ آفلاین (${model.displayName})**"
+                }
+            } else {
+                if (fallbackReason != null) {
+                    "⚡ **Offline Reply (${model.displayName})** — *Cloud API unavailable*"
+                } else {
+                    "⚡ **Offline Reply (${model.displayName})**"
+                }
+            }
+            AiParsedSearchResponse(
+                answer = "$badge\n\n$clean",
+                summary = if (isPersian) "پاسخ تولیدشده روی دستگاه با ${model.displayName}" else "Generated on-device with ${model.displayName}"
+            )
+        }
+    }
+
+    private suspend fun runLocalSummarize(
+        settings: AppSettings,
+        topicTitle: String,
+        messages: List<AiChatMessageEntity>,
+        isPersian: Boolean
+    ): Result<String> {
+        val runner = localLlmRunner
+            ?: return Result.failure(IllegalStateException(if (isPersian) "موتور لوکال در دسترس نیست." else "Local engine unavailable."))
+        val model = settings.activeLocalModel
+            ?: return Result.failure(IllegalStateException(if (isPersian) "مدل لوکال نصب نشده است." else "No local model installed."))
+        val transcript = messages.filter { !it.isError && it.text.isNotBlank() }
+            .takeLast(12)
+            .joinToString("\n") { "${if (it.role == "USER") "User" else "AI"}: ${it.text.take(300)}" }
+        val trimmed = LocalModelPromptBudget.trimContextForLocalModel(transcript, model.contextTokens)
+        val sys = if (isPersian) {
+            "متن زیر را کوتاه و دقیق در چند بولت‌پوینت فارسی خلاصه کن."
+        } else {
+            "Summarize the conversation below in concise Markdown bullet points."
+        }
+        val usr = if (topicTitle.isNotBlank()) "$topicTitle\n\n$trimmed" else trimmed
+        return runner.generate(model, sys, usr).map { raw ->
+            val header = if (isPersian) "⚡ *خلاصه آفلاین با ${model.displayName}*\n\n" else "⚡ *Offline summary (${model.displayName})*\n\n"
+            header + AiXmlResponseParser.stripLeakedXmlTags(raw).ifBlank { raw.trim() }
         }
     }
 

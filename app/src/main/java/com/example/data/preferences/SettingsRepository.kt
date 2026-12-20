@@ -14,11 +14,16 @@ import com.example.core.localization.CalendarMode
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.resolveIsPersian
 import com.example.core.security.KeystoreCrypto
+import com.example.data.ai.local.InstalledLocalModel
+import com.example.data.ai.local.InstalledLocalModelCodec
+import com.example.data.ai.local.LocalAiMode
 import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
 import com.example.sms.ReplyWatch
 import com.example.sms.ReplyWatchCodec
+import com.example.sms.ScheduledSmsCodec
+import com.example.sms.ScheduledSmsItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -71,9 +76,25 @@ data class AppSettings(
     val replyWatches: List<ReplyWatch> = emptyList(),
     val replyWatchIntervalMinutes: Int = 5,
     val replyWatchVibrate: Boolean = true,
-    val replyWatchChannelVersion: Int = 1
+    val replyWatchChannelVersion: Int = 1,
+    val localAiMode: LocalAiMode = LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK,
+    val selectedLocalModelId: String = "",
+    val installedLocalModels: List<InstalledLocalModel> = emptyList(),
+    val customModelFolderUri: String = "",
+    val scheduledSmsList: List<ScheduledSmsItem> = emptyList()
 ) {
+    val activeLocalModel: InstalledLocalModel?
+        get() = installedLocalModels.firstOrNull { it.modelId == selectedLocalModelId }
+            ?: installedLocalModels.firstOrNull()
+
+    val isLocalAiReady: Boolean
+        get() = activeLocalModel != null && localAiMode != LocalAiMode.CLOUD_ONLY
+
     val isAiConfigured: Boolean
+        get() = (aiBaseUrl.isNotBlank() && aiModelName.isNotBlank() && aiApiKey.isNotBlank() && localAiMode != LocalAiMode.LOCAL_ONLY) ||
+            isLocalAiReady
+
+    val isCloudAiConfigured: Boolean
         get() = aiBaseUrl.isNotBlank() && aiModelName.isNotBlank() && aiApiKey.isNotBlank()
 
     val resolvedCalendarMode: CalendarMode
@@ -128,6 +149,11 @@ class SettingsRepository(private val context: Context) {
         val REPLY_WATCH_INTERVAL_MINUTES = intPreferencesKey("reply_watch_interval_minutes")
         val REPLY_WATCH_VIBRATE = booleanPreferencesKey("reply_watch_vibrate")
         val REPLY_WATCH_CHANNEL_VERSION = intPreferencesKey("reply_watch_channel_version")
+        val LOCAL_AI_MODE = stringPreferencesKey("local_ai_mode")
+        val SELECTED_LOCAL_MODEL_ID = stringPreferencesKey("selected_local_model_id")
+        val INSTALLED_LOCAL_MODELS_JSON = stringPreferencesKey("installed_local_models_json")
+        val CUSTOM_MODEL_FOLDER_URI = stringPreferencesKey("custom_model_folder_uri")
+        val SCHEDULED_SMS_JSON = stringPreferencesKey("scheduled_sms_json")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appSettingsDataStore.data.map { prefs ->
@@ -198,7 +224,14 @@ class SettingsRepository(private val context: Context) {
             replyWatches = ReplyWatchCodec.decode(prefs[Keys.REPLY_WATCHES_JSON].orEmpty()),
             replyWatchIntervalMinutes = (prefs[Keys.REPLY_WATCH_INTERVAL_MINUTES] ?: 5).coerceIn(1, 1440),
             replyWatchVibrate = prefs[Keys.REPLY_WATCH_VIBRATE] ?: true,
-            replyWatchChannelVersion = (prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] ?: 1).coerceAtLeast(1)
+            replyWatchChannelVersion = (prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] ?: 1).coerceAtLeast(1),
+            localAiMode = runCatching {
+                LocalAiMode.valueOf(prefs[Keys.LOCAL_AI_MODE] ?: LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK.name)
+            }.getOrDefault(LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK),
+            selectedLocalModelId = prefs[Keys.SELECTED_LOCAL_MODEL_ID].orEmpty(),
+            installedLocalModels = InstalledLocalModelCodec.decode(prefs[Keys.INSTALLED_LOCAL_MODELS_JSON].orEmpty()),
+            customModelFolderUri = prefs[Keys.CUSTOM_MODEL_FOLDER_URI].orEmpty(),
+            scheduledSmsList = ScheduledSmsCodec.decode(prefs[Keys.SCHEDULED_SMS_JSON].orEmpty())
         )
     }
 
@@ -360,6 +393,38 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.REPLY_WATCH_VIBRATE] = enabled
             val curVer = (prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] ?: 1).coerceAtLeast(1)
             prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] = curVer + 1
+        }
+    }
+
+    suspend fun setLocalAiMode(mode: LocalAiMode) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.LOCAL_AI_MODE] = mode.name
+        }
+    }
+
+    suspend fun setSelectedLocalModelId(modelId: String) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_LOCAL_MODEL_ID] = modelId.trim()
+        }
+    }
+
+    suspend fun saveInstalledLocalModels(models: List<InstalledLocalModel>) {
+        val encoded = InstalledLocalModelCodec.encode(models)
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.INSTALLED_LOCAL_MODELS_JSON] = encoded
+        }
+    }
+
+    suspend fun setCustomModelFolderUri(uriString: String) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_MODEL_FOLDER_URI] = uriString.trim()
+        }
+    }
+
+    suspend fun saveScheduledSmsList(items: List<ScheduledSmsItem>) {
+        val encoded = ScheduledSmsCodec.encode(items)
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.SCHEDULED_SMS_JSON] = encoded
         }
     }
 

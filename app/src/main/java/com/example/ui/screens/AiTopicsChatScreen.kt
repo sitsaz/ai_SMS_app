@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -53,6 +54,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -121,6 +123,7 @@ fun AiTopicsChatPane(
     onShowExistingXml: (String, String, Int) -> Unit,
     onDismissXmlPreview: () -> Unit,
     onConfirmScopeAndSend: () -> Unit,
+    onStopGeneration: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onMatchedItemClick: (SearchResultItem) -> Unit
 ) {
@@ -564,14 +567,30 @@ fun AiTopicsChatPane(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(8.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Text(
                                     text = strings.aiThinking,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                TextButton(
+                                    onClick = onStopGeneration,
+                                    modifier = Modifier.testTag("ai_topics_thinking_stop_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Stop,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.stopGeneration, color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
@@ -598,20 +617,35 @@ fun AiTopicsChatPane(
                         .testTag("ai_chat_input")
                 )
                 Spacer(Modifier.width(8.dp))
-                FilledIconButton(
-                    onClick = {
-                        val q = promptText.trim()
-                        if (q.isNotEmpty()) {
-                            promptText = ""
-                            onAskQuestion(q)
-                        }
-                    },
-                    enabled = promptText.isNotBlank() && !isAiSending && isAiConfigured,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("ai_chat_send_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
+                if (isAiSending) {
+                    FilledIconButton(
+                        onClick = onStopGeneration,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("ai_topics_stop_button")
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = strings.stopGeneration)
+                    }
+                } else {
+                    FilledIconButton(
+                        onClick = {
+                            val q = promptText.trim()
+                            if (q.isNotEmpty()) {
+                                promptText = ""
+                                onAskQuestion(q)
+                            }
+                        },
+                        enabled = promptText.isNotBlank() && isAiConfigured,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("ai_chat_send_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
+                    }
                 }
             }
         }

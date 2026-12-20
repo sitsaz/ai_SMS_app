@@ -23,8 +23,10 @@ import com.example.data.archive.ConversationExportFormat
 import com.example.data.archive.ConversationExportFormatter
 import com.example.data.search.SearchResultItem
 import com.example.notifications.NotificationCategory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -145,6 +147,8 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _isAiSending = MutableStateFlow(false)
     val isAiSending: StateFlow<Boolean> = _isAiSending.asStateFlow()
+
+    private var activeAiJob: Job? = null
 
     private val _isSummarizing = MutableStateFlow(false)
     val isSummarizing: StateFlow<Boolean> = _isSummarizing.asStateFlow()
@@ -519,13 +523,22 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
         _xmlPreview.value = null
     }
 
+    fun stopAiGeneration(strings: AppStrings) {
+        val job = activeAiJob ?: return
+        aiClient.cancelLocalGeneration()
+        job.cancel(CancellationException(strings.generationStoppedNotice))
+        activeAiJob = null
+        _isAiSending.value = false
+    }
+
     fun confirmScopeAndSendIfPending(isPersian: Boolean, strings: AppStrings) {
         val question = _pendingQuestion.value
         val draft = _scopeDraft.value
         _showScopeSheet.value = false
         _pendingQuestion.value = null
 
-        viewModelScope.launch {
+        val launchedJob = viewModelScope.launch {
+            var activeTopicForStop: Long? = null
             val now = System.currentTimeMillis()
             var topicId = _activeTopicId.value
 
@@ -569,7 +582,7 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             if (question.isNullOrBlank()) return@launch
-
+            activeTopicForStop = topicId
             _isAiSending.value = true
             try {
                 val settings = settingsRepo.getCurrentSettings()
@@ -666,9 +679,26 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
                 chatArchiveRepo.getTopicById(topicId)?.let { t ->
                     chatArchiveRepo.updateTopic(t.copy(updatedAt = System.currentTimeMillis()))
                 }
+            } catch (ce: CancellationException) {
+                val tid = activeTopicForStop
+                if (tid != null) {
+                    chatArchiveRepo.insertChatMessage(
+                        AiChatMessageEntity(
+                            topicId = tid,
+                            role = "ASSISTANT",
+                            text = ce.message?.takeIf { it.isNotBlank() } ?: strings.generationStoppedNotice,
+                            timestamp = System.currentTimeMillis(),
+                            isError = false
+                        )
+                    )
+                }
             } finally {
-                _isAiSending.value = false
+                if (activeAiJob == null || activeAiJob?.isActive != true) {
+                    _isAiSending.value = false
+                    activeAiJob = null
+                }
             }
         }
+        activeAiJob = launchedJob
     }
 }

@@ -649,4 +649,188 @@ class FeatureVerificationTest {
         manager.onThreadMarkedRead(55L)
         assertTrue(settingsRepo.getCurrentSettings().replyWatches.isEmpty())
     }
+
+    @Test
+    fun localModelCatalogAndCodec_roundTripAndTrimContextForSmallModels() {
+        assertTrue(com.example.data.ai.local.LocalModelCatalog.models.size >= 3)
+        val first = com.example.data.ai.local.LocalModelCatalog.models.first()
+        val installed = com.example.data.ai.local.InstalledLocalModel(
+            modelId = first.id,
+            displayName = first.displayName,
+            fileName = first.fileName,
+            contentUri = "content://media/external/downloads/42",
+            filePath = "/storage/emulated/0/Download/AiSmsModels/${first.fileName}",
+            storageLabel = "Downloads/AiSmsModels/${first.fileName}",
+            sizeBytes = 340_000_000L,
+            contextTokens = first.contextTokens,
+            persistsAfterUninstall = true,
+            isImported = false
+        )
+        val encoded = com.example.data.ai.local.InstalledLocalModelCodec.encode(listOf(installed))
+        val decoded = com.example.data.ai.local.InstalledLocalModelCodec.decode(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals(installed, decoded.first())
+        assertTrue(decoded.first().persistsAfterUninstall)
+
+        val longContext = (1..200).joinToString("\n") { "Message $it: سلام تست شماره $it با متن طولانی برای بررسی محدودیت کانتکس" }
+        val trimmed = com.example.data.ai.local.LocalModelPromptBudget.trimContextForLocalModel(longContext, contextTokens = 1024)
+        assertTrue("Expected trimmed context <= 1800 chars, got ${trimmed.length}", trimmed.length <= 1800)
+        assertTrue("Expected newest message to be preserved", trimmed.contains("Message 200"))
+    }
+
+    @Test
+    fun aiSearchClient_usesLocalModelWhenCloudUnconfiguredOrLocalOnly() = runTest {
+        val capturedPrompts = mutableListOf<String>()
+        val fakeRunner = object : com.example.data.ai.local.LocalLlmRunner {
+            override suspend fun generate(
+                model: com.example.data.ai.local.InstalledLocalModel,
+                systemPrompt: String,
+                userPrompt: String
+            ): Result<String> {
+                capturedPrompts.add(userPrompt)
+                return Result.success("پاسخ آفلاین از مدل محلی: کد تایید ۱۲۳۴ است.")
+            }
+
+            override suspend fun release() {}
+        }
+        val client = AiSearchClient(localLlmRunner = fakeRunner)
+        val localModel = com.example.data.ai.local.InstalledLocalModel(
+            modelId = "qwen3_0_6b_int4",
+            displayName = "Qwen3 0.6B",
+            fileName = "qwen3.litertlm",
+            storageLabel = "Downloads/AiSmsModels/qwen3.litertlm",
+            contextTokens = 2048,
+            persistsAfterUninstall = true
+        )
+        val settings = com.example.data.preferences.AppSettings(
+            aiApiKey = "", // no cloud key -> automatic fallback to local
+            localAiMode = com.example.data.ai.local.LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK,
+            selectedLocalModelId = localModel.modelId,
+            installedLocalModels = listOf(localModel)
+        )
+        assertTrue(settings.isAiConfigured)
+
+        val result = client.askWithSearchContext(
+            settings = settings,
+            userQuestion = "کد تایید چیست؟",
+            contextPayload = "SMS: کد تایید شما ۱۲۳۴ است",
+            contextMode = AiContextMode.COMPACT_TEXT,
+            priorHistory = emptyList(),
+            isPersian = true
+        )
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().answer.contains("۱۲۳۴"))
+        assertEquals(1, capturedPrompts.size)
+        assertTrue(capturedPrompts.first().contains("کد تایید"))
+    }
+
+    @Test
+    fun scheduledSmsCodec_roundTripsAndPreservesStatuses() {
+        val now = 1_750_000_000_000L
+        val items = listOf(
+            com.example.sms.ScheduledSmsItem(
+                id = 1L,
+                threadId = 10L,
+                address = "+989120001111",
+                displayName = "Ali",
+                body = "سلام، یادآوری جلسه",
+                scheduledAtMs = now + 3_600_000L,
+                createdAtMs = now,
+                status = com.example.sms.ScheduledSmsStatus.PENDING
+            ),
+            com.example.sms.ScheduledSmsItem(
+                id = 2L,
+                threadId = 20L,
+                address = "+989120002222",
+                displayName = "Sara",
+                body = "Sent reminder",
+                scheduledAtMs = now - 10_000L,
+                createdAtMs = now - 60_000L,
+                status = com.example.sms.ScheduledSmsStatus.SENT
+            )
+        )
+        val encoded = com.example.sms.ScheduledSmsCodec.encode(items)
+        val decoded = com.example.sms.ScheduledSmsCodec.decode(encoded)
+        assertEquals(items, decoded)
+    }
+
+    @Test
+    fun telemetryHistoryBuffer_capsSamplesAndComputesSafeCpuPercentages() {
+        val buffer = com.example.core.telemetry.TelemetryHistoryBuffer(maxSamples = 5)
+        repeat(8) { idx ->
+            buffer.add(
+                com.example.core.telemetry.TelemetrySample(
+                    timestampMs = 1_000L + idx,
+                    ramUsedPercent = 40f + idx,
+                    ramUsedMb = 2048L + idx * 10L,
+                    ramTotalMb = 6144L,
+                    appHeapUsedMb = 48f + idx,
+                    cpuUsagePercent = 12f + idx,
+                    temperatureCelsius = 34f + idx * 0.5f,
+                    batteryPercent = 80
+                )
+            )
+        }
+        val items = buffer.snapshot()
+        assertEquals(5, items.size)
+        assertEquals(1_003L, items.first().timestampMs)
+        assertEquals(1_007L, items.last().timestampMs)
+
+        // CPU delta math stays within 0..100 and handles zero delta without NaN
+        assertEquals(
+            0f,
+            com.example.core.telemetry.TelemetryHistoryBuffer.computeCpuPercent(100L, 50L, 100L, 50L),
+            0.01f
+        )
+        assertEquals(
+            75f,
+            com.example.core.telemetry.TelemetryHistoryBuffer.computeCpuPercent(100L, 50L, 200L, 75L),
+            0.01f
+        )
+        assertEquals(
+            50f,
+            com.example.core.telemetry.TelemetryHistoryBuffer.computeProcessCpuPercent(
+                prevCpuMs = 100L,
+                prevWallMs = 1000L,
+                curCpuMs = 1100L,
+                curWallMs = 1500L,
+                cpuCores = 4
+            ),
+            0.01f
+        )
+        assertFalse(
+            com.example.core.telemetry.TelemetryHistoryBuffer.thermalStatusLabel(2, isPersian = true).isBlank()
+        )
+    }
+
+    @Test
+    fun aiSearchClient_cancelLocalGenerationDelegatesToRunner() {
+        var cancelCalls = 0
+        val fakeRunner = object : com.example.data.ai.local.LocalLlmRunner {
+            override suspend fun generate(
+                model: com.example.data.ai.local.InstalledLocalModel,
+                systemPrompt: String,
+                userPrompt: String
+            ): Result<String> = Result.success("ok")
+
+            override fun cancelActiveGeneration() {
+                cancelCalls++
+            }
+
+            override suspend fun release() {}
+        }
+        val client = AiSearchClient(localLlmRunner = fakeRunner)
+        client.cancelLocalGeneration()
+        assertEquals(1, cancelCalls)
+    }
+
+    @Test
+    fun creatorAttribution_containsAmirAbdoliKamaliInPersianAndEnglish() {
+        val fa = com.example.ui.components.CreatorAttribution.TEXT_FA
+        val en = com.example.ui.components.CreatorAttribution.TEXT_EN
+        assertTrue(fa.contains("امیر عبدلی کمالی"))
+        assertTrue(fa.contains("هوش مصنوعی"))
+        assertTrue(en.contains("Amir Abdoli Kamali"))
+        assertTrue(en.contains("AI"))
+    }
 }

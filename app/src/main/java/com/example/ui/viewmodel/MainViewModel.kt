@@ -21,6 +21,7 @@ import com.example.data.sms.ContactItem
 import com.example.notifications.NotificationArchiveService
 import com.example.notifications.SmsAppExclusion
 import com.example.sms.ReplyWatch
+import com.example.sms.ScheduledSmsItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val replyWatches: StateFlow<List<ReplyWatch>> = settingsRepository.settingsFlow
         .map { it.replyWatches }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val scheduledSmsList: StateFlow<List<ScheduledSmsItem>> = settingsRepository.settingsFlow
+        .map { it.scheduledSmsList }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _isSmsSearchExpanded = MutableStateFlow(false)
@@ -305,6 +310,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun stopReplyWatch(threadId: Long, address: String = "") {
         viewModelScope.launch {
             container.replyWatchManager.stopWatch(threadId, address)
+        }
+    }
+
+    fun scheduleSms(
+        threadId: Long,
+        address: String,
+        displayName: String,
+        body: String,
+        scheduledAtMs: Long,
+        onScheduled: (ScheduledSmsItem) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val item = container.scheduledSmsManager.scheduleSms(
+                threadId = threadId,
+                address = address,
+                displayName = displayName,
+                body = body,
+                scheduledAtMs = scheduledAtMs
+            )
+            onScheduled(item)
+        }
+    }
+
+    fun cancelScheduledSms(id: Long) {
+        viewModelScope.launch {
+            container.scheduledSmsManager.cancelScheduled(id)
+        }
+    }
+
+    fun deleteScheduledSms(id: Long) {
+        viewModelScope.launch {
+            container.scheduledSmsManager.deleteScheduled(id)
+        }
+    }
+
+    fun sendScheduledSmsNow(id: Long, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = container.scheduledSmsManager.sendNow(id)
+            onResult(result.isSuccess)
         }
     }
 

@@ -24,6 +24,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Notifications
@@ -100,6 +106,7 @@ import com.example.data.archive.ConversationExportFormat
 import com.example.data.search.ArchiveItemSource
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.ClickableNotificationText
+import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.SmsPermissionRationaleDialog
 import com.example.ui.components.SmsPermissionSettingsDialog
 import com.example.ui.navigation.AIChatRoute
@@ -191,6 +198,7 @@ private fun AiSmsManagerRoot(
     val contacts by mainVm.contacts.collectAsStateWithLifecycle()
     val notifications by mainVm.notifications.collectAsStateWithLifecycle()
     val replyWatches by mainVm.replyWatches.collectAsStateWithLifecycle()
+    val scheduledSmsList by mainVm.scheduledSmsList.collectAsStateWithLifecycle()
     val isSyncing by mainVm.isSyncing.collectAsStateWithLifecycle()
     val systemStatus by mainVm.systemStatus.collectAsStateWithLifecycle()
     val isSmsSearchExpanded by mainVm.isSmsSearchExpanded.collectAsStateWithLifecycle()
@@ -219,8 +227,16 @@ private fun AiSmsManagerRoot(
     val selectedArchivedAiChat by searchAiVm.selectedArchivedAiChat.collectAsStateWithLifecycle()
     val searchSavedTick by searchAiVm.searchSavedTick.collectAsStateWithLifecycle()
     val localBackups by settingsVm.localBackups.collectAsStateWithLifecycle()
+    val localModelDownloadState by settingsVm.localModelDownloadState.collectAsStateWithLifecycle()
+    val localModelStatusMessage by settingsVm.localModelStatusMessage.collectAsStateWithLifecycle()
+    val localModelStatusIsError by settingsVm.localModelStatusIsError.collectAsStateWithLifecycle()
+    val isTestingLocalModel by settingsVm.isTestingLocalModel.collectAsStateWithLifecycle()
 
     val showDefaultSmsBanner by mainVm.shouldShowDefaultSmsBanner.collectAsStateWithLifecycle()
+    val telemetryMonitor = remember(context) {
+        (context.applicationContext as AiSmsApplication).container.deviceTelemetryMonitor
+    }
+    val telemetrySnapshot by telemetryMonitor.state.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
     var selectedNotificationDetail by remember { mutableStateOf<SearchResultItem?>(null) }
@@ -415,6 +431,34 @@ private fun AiSmsManagerRoot(
         }
     }
 
+    val pickModelFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            settingsVm.setCustomModelFolderUri(treeUri.toString(), isPersian)
+        }
+    }
+
+    val importLocalModelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { docUri ->
+        if (docUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    docUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            settingsVm.importLocalModelUri(docUri, isPersian)
+        }
+    }
+
     val exportConversationTxtLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
@@ -466,15 +510,34 @@ private fun AiSmsManagerRoot(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppResumed by remember { mutableStateOf(true) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                mainVm.ensureSmsObserverRegistered()
-                settingsVm.triggerAutoBackupIfDue()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isAppResumed = true
+                    mainVm.ensureSmsObserverRegistered()
+                    settingsVm.triggerAutoBackupIfDue()
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isAppResumed = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(settings.isLocalAiReady, isAppResumed) {
+        if (settings.isLocalAiReady && isAppResumed) {
+            telemetryMonitor.start()
+        } else {
+            telemetryMonitor.stop()
+        }
+    }
+    DisposableEffect(telemetryMonitor) {
+        onDispose { telemetryMonitor.stop() }
     }
 
     // Handle external sms:/smsto:, OAuth PKCE redirect, or notification click intents
@@ -655,6 +718,18 @@ private fun AiSmsManagerRoot(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
+                        },
+                        scheduledSmsList = scheduledSmsList,
+                        onCancelScheduledSms = mainVm::cancelScheduledSms,
+                        onDeleteScheduledSms = mainVm::deleteScheduledSms,
+                        onSendScheduledSmsNow = { id ->
+                            mainVm.sendScheduledSmsNow(id) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) strings.statusSent else strings.statusFailed,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     )
                 }
@@ -706,6 +781,7 @@ private fun AiSmsManagerRoot(
                         onShowExistingXml = searchAiVm::showExistingXml,
                         onDismissXmlPreview = searchAiVm::dismissXmlPreview,
                         onConfirmScopeAndSend = { searchAiVm.confirmScopeAndSendIfPending(isPersian, strings) },
+                        onStopAiGeneration = { searchAiVm.stopAiGeneration(strings) },
                         onOpenSettings = { navigateTopTab(SettingsRoute) },
                         onSearchResultClick = onSearchItemClicked
                     )
@@ -828,6 +904,9 @@ private fun AiSmsManagerRoot(
                         onDismissXmlPreview = aiChatVm::dismissXmlPreview,
                         onSendMessage = { q ->
                             aiChatVm.sendMessage(q, isPersian, strings)
+                        },
+                        onStopGeneration = {
+                            aiChatVm.stopGeneration(strings)
                         },
                         onOpenSettings = { navigateTopTab(SettingsRoute) },
                         onOpenArchive = { navController.navigate(ArchiveRoute) },
@@ -980,7 +1059,22 @@ private fun AiSmsManagerRoot(
                         },
                         onDeleteLocalJsonBackup = { fileName ->
                             settingsVm.deleteLocalJsonBackup(fileName, isPersian)
-                        }
+                        },
+                        localModelDownloadState = localModelDownloadState,
+                        localModelStatusMessage = localModelStatusMessage,
+                        localModelStatusIsError = localModelStatusIsError,
+                        isTestingLocalModel = isTestingLocalModel,
+                        onLocalAiModeChange = settingsVm::setLocalAiMode,
+                        onSelectLocalModel = settingsVm::selectLocalModel,
+                        onDownloadLocalModel = settingsVm::downloadLocalModel,
+                        onCancelLocalModelDownload = settingsVm::cancelLocalModelDownload,
+                        onDeleteLocalModel = { model -> settingsVm.deleteLocalModel(model, isPersian) },
+                        onPickLocalModelFolder = { pickModelFolderLauncher.launch(null) },
+                        onImportLocalModelFile = { importLocalModelLauncher.launch(arrayOf("*/*")) },
+                        onScanSavedLocalModels = { settingsVm.scanSavedLocalModels(isPersian) },
+                        onTestLocalModel = { settingsVm.testLocalModel(isPersian) },
+                        onStopLocalModelTest = { settingsVm.stopLocalModelTest(isPersian) },
+                        onDismissLocalModelStatus = settingsVm::dismissLocalModelStatus
                     )
                 }
 
@@ -1039,6 +1133,35 @@ private fun AiSmsManagerRoot(
                                 Toast.makeText(
                                     context,
                                     if (enabled) strings.waitForReplyEnabledToast else strings.waitForReplyStoppedToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        scheduledMessages = remember(scheduledSmsList, route.threadId, route.address) {
+                            scheduledSmsList.filter {
+                                it.threadId == route.threadId || it.address == route.address
+                            }
+                        },
+                        onScheduleSms = { displayName, body, scheduledAtMs ->
+                            mainVm.scheduleSms(
+                                threadId = route.threadId,
+                                address = route.address,
+                                displayName = displayName,
+                                body = body,
+                                scheduledAtMs = scheduledAtMs
+                            ) {
+                                Toast.makeText(context, strings.scheduledSmsAddedToast, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCancelScheduledSms = { id ->
+                            mainVm.cancelScheduledSms(id)
+                            Toast.makeText(context, strings.scheduledSmsCancelledToast, Toast.LENGTH_SHORT).show()
+                        },
+                        onSendScheduledSmsNow = { id ->
+                            mainVm.sendScheduledSmsNow(id) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) strings.statusSent else strings.statusFailed,
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -1109,7 +1232,23 @@ private fun AiSmsManagerRoot(
                         )
                     }
                 }
-                navHostContent(Modifier.weight(1f).fillMaxSize())
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    AnimatedVisibility(
+                        visible = settings.isLocalAiReady,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        DeviceTelemetryHud(snapshot = telemetrySnapshot)
+                    }
+                    navHostContent(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .let { m ->
+                                if (settings.isLocalAiReady) m.consumeWindowInsets(WindowInsets.statusBars) else m
+                            }
+                    )
+                }
             }
         } else {
             Scaffold(
@@ -1181,13 +1320,27 @@ private fun AiSmsManagerRoot(
                     }
                 }
             ) { innerPadding ->
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding)
                 ) {
-                    navHostContent(Modifier.fillMaxSize())
+                    AnimatedVisibility(
+                        visible = settings.isLocalAiReady,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        DeviceTelemetryHud(snapshot = telemetrySnapshot)
+                    }
+                    navHostContent(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .let { m ->
+                                if (settings.isLocalAiReady) m.consumeWindowInsets(WindowInsets.statusBars) else m
+                            }
+                    )
                 }
             }
         }

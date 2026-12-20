@@ -770,6 +770,7 @@ fun SmsPermissionRationaleDialog(
                         Text(strings.smsRationaleContactsPoint, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                CreatorAttributionBanner()
             }
         },
         confirmButton = {
@@ -813,10 +814,13 @@ fun SmsPermissionSettingsDialog(
             )
         },
         text = {
-            Text(
-                text = strings.smsPermissionDeniedBody,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = strings.smsPermissionDeniedBody,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                CreatorAttributionBanner()
+            }
         },
         confirmButton = {
             Button(
@@ -832,4 +836,43 @@ fun SmsPermissionSettingsDialog(
             }
         }
     )
+}
+
+object CreatorAttribution {
+    const val TEXT_FA = "طراحی شده توسط امیر عبدلی کمالی و ساخته شده با کمک هوش مصنوعی"
+    const val TEXT_EN = "Designed by Amir Abdoli Kamali & built with AI assistance"
+}
+
+@Composable
+fun CreatorAttributionBanner(
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("creator_attribution_banner")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = CreatorAttribution.TEXT_FA,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Text(
+                text = CreatorAttribution.TEXT_EN,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
 }

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material.icons.outlined.PushPin
@@ -97,8 +98,12 @@ import com.example.data.local.AiTopicWithMessages
 import com.example.data.local.DeliveryStatus
 import com.example.data.local.SmsMessage
 import com.example.sms.ReplyWatch
+import com.example.sms.ScheduledSmsItem
+import com.example.sms.ScheduledSmsStatus
 import com.example.ui.components.DeliveryStatusIndicator
 import com.example.ui.components.MarkdownText
+import com.example.ui.components.ScheduleSmsDialog
+import com.example.ui.components.ThreadScheduledSmsBanner
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -129,7 +134,11 @@ fun ThreadScreen(
     onResetQuickReplies: () -> Unit = {},
     activeReplyWatch: ReplyWatch? = null,
     replyWatchIntervalMinutes: Int = 5,
-    onToggleReplyWatch: (displayName: String) -> Unit = {}
+    onToggleReplyWatch: (displayName: String) -> Unit = {},
+    scheduledMessages: List<ScheduledSmsItem> = emptyList(),
+    onScheduleSms: (displayName: String, body: String, scheduledAtMs: Long) -> Unit = { _, _, _ -> },
+    onCancelScheduledSms: (Long) -> Unit = {},
+    onSendScheduledSmsNow: (Long) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -145,6 +154,7 @@ fun ThreadScreen(
     var showExportMenu by remember { mutableStateOf(false) }
     var showQuickReplies by remember { mutableStateOf(true) }
     var showQuickReplySheet by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
     var newQuickReplyText by remember { mutableStateOf("") }
     var copiedMsgId by remember { mutableLongStateOf(-1L) }
     val listState = rememberLazyListState()
@@ -386,7 +396,18 @@ fun ThreadScreen(
                                 .weight(1f)
                                 .testTag("sms_compose_input")
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = { showScheduleDialog = true },
+                            modifier = Modifier.testTag("sms_schedule_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ScheduleSend,
+                                contentDescription = strings.scheduleSmsTitle,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                         FilledIconButton(
                             onClick = {
                                 if (!hasSendSmsPermission) {
@@ -477,6 +498,17 @@ fun ThreadScreen(
                         }
                     }
                 }
+            }
+
+            val pendingScheduled = remember(scheduledMessages) {
+                scheduledMessages.filter { it.status == ScheduledSmsStatus.PENDING }.sortedBy { it.scheduledAtMs }
+            }
+            AnimatedVisibility(visible = pendingScheduled.isNotEmpty()) {
+                ThreadScheduledSmsBanner(
+                    pendingMessages = pendingScheduled,
+                    onSendNow = onSendScheduledSmsNow,
+                    onCancel = onCancelScheduledSms
+                )
             }
 
             AnimatedVisibility(visible = pinnedMessages.isNotEmpty()) {
@@ -1128,5 +1160,18 @@ fun ThreadScreen(
                 }
             }
         }
+    }
+
+    if (showScheduleDialog) {
+        ScheduleSmsDialog(
+            recipientLabel = displayName,
+            initialBody = draft,
+            onConfirm = { body, atMs ->
+                onScheduleSms(displayName, body, atMs)
+                draft = ""
+                showScheduleDialog = false
+            },
+            onDismiss = { showScheduleDialog = false }
+        )
     }
 }

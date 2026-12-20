@@ -1,9 +1,13 @@
 package com.example
 
 import android.app.Application
+import com.example.core.telemetry.DeviceTelemetryMonitor
 import com.example.data.ai.AiSearchClient
 import com.example.data.ai.DynamicAiRetrofitProvider
 import com.example.data.ai.XmlArchiveBuilder
+import com.example.data.ai.local.LiteRtLmRunner
+import com.example.data.ai.local.LocalModelDownloader
+import com.example.data.ai.local.LocalModelStorageManager
 import com.example.data.archive.ChatArchiveRepository
 import com.example.data.drive.BackupManager
 import com.example.data.drive.GoogleDriveBackupManager
@@ -15,6 +19,7 @@ import com.example.data.sms.ContactsRepository
 import com.example.data.sms.SmsRepository
 import com.example.notifications.NotificationRepository
 import com.example.sms.ReplyWatchManager
+import com.example.sms.ScheduledSmsManager
 import com.example.sms.SmsProviderObserver
 import com.example.sms.SmsSenderManager
 import kotlinx.coroutines.CoroutineScope
@@ -67,8 +72,35 @@ class AppContainer(application: Application) {
     val dynamicAiRetrofitProvider: DynamicAiRetrofitProvider by lazy {
         DynamicAiRetrofitProvider()
     }
+    val localModelStorageManager: LocalModelStorageManager by lazy {
+        LocalModelStorageManager(application)
+    }
+    val localLlmRunner: LiteRtLmRunner by lazy {
+        LiteRtLmRunner(application, localModelStorageManager)
+    }
+    val localModelDownloader: LocalModelDownloader by lazy {
+        LocalModelDownloader(localModelStorageManager) { installed ->
+            val current = settingsRepository.getCurrentSettings()
+            val updatedList = current.installedLocalModels
+                .filterNot { it.modelId == installed.modelId } + installed
+            settingsRepository.saveInstalledLocalModels(updatedList)
+            if (current.selectedLocalModelId.isBlank()) {
+                settingsRepository.setSelectedLocalModelId(installed.modelId)
+            }
+        }
+    }
+    val scheduledSmsManager: ScheduledSmsManager by lazy {
+        ScheduledSmsManager(
+            context = application,
+            smsRepository = smsRepository,
+            settingsRepository = settingsRepository
+        )
+    }
     val aiSearchClient: AiSearchClient by lazy {
-        AiSearchClient(dynamicAiRetrofitProvider)
+        AiSearchClient(dynamicAiRetrofitProvider, localLlmRunner)
+    }
+    val deviceTelemetryMonitor: DeviceTelemetryMonitor by lazy {
+        DeviceTelemetryMonitor(application)
     }
     val googleDriveBackupManager: GoogleDriveBackupManager by lazy {
         GoogleDriveBackupManager(database.smsDao(), database.notificationDao())
@@ -101,6 +133,7 @@ class AiSmsApplication : Application() {
         appScope.launch {
             runCatching { container.backupManager.ensureScheduleMatchesSettings() }
             runCatching { container.replyWatchManager.checkPendingWatchesAndRealert() }
+            runCatching { container.scheduledSmsManager.dispatchDueOrReschedule() }
         }
     }
 }

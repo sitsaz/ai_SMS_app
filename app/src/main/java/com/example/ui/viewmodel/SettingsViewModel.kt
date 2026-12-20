@@ -10,6 +10,10 @@ import com.example.core.localization.AppLanguage
 import com.example.core.localization.CalendarMode
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.DateUtils
+import com.example.data.ai.local.InstalledLocalModel
+import com.example.data.ai.local.LocalAiMode
+import com.example.data.ai.local.LocalModelDownloadState
+import com.example.data.ai.local.LocalModelSpec
 import com.example.data.drive.DriveAccountTokenOutcome
 import com.example.data.drive.DriveBackupFileInfo
 import com.example.data.drive.GoogleDriveAuthHelper
@@ -20,6 +24,8 @@ import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -113,6 +119,20 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private val _modelsState = MutableStateFlow<ModelsFetchState>(ModelsFetchState.Idle)
     val modelsState: StateFlow<ModelsFetchState> = _modelsState.asStateFlow()
+
+    val localModelDownloadState: StateFlow<LocalModelDownloadState> =
+        container.localModelDownloader.downloadState
+
+    private val _localModelStatusMessage = MutableStateFlow<String?>(null)
+    val localModelStatusMessage: StateFlow<String?> = _localModelStatusMessage.asStateFlow()
+
+    private val _localModelStatusIsError = MutableStateFlow(false)
+    val localModelStatusIsError: StateFlow<Boolean> = _localModelStatusIsError.asStateFlow()
+
+    private val _isTestingLocalModel = MutableStateFlow(false)
+    val isTestingLocalModel: StateFlow<Boolean> = _isTestingLocalModel.asStateFlow()
+
+    private var localTestJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -449,6 +469,172 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun clearModelsState() {
         _modelsState.value = ModelsFetchState.Idle
+    }
+
+    // Offline Local AI Models (LiteRT-LM / Persistent Storage)
+    fun setLocalAiMode(mode: LocalAiMode) {
+        viewModelScope.launch { settingsRepo.setLocalAiMode(mode) }
+    }
+
+    fun selectLocalModel(modelId: String) {
+        viewModelScope.launch { settingsRepo.setSelectedLocalModelId(modelId) }
+    }
+
+    fun downloadLocalModel(spec: LocalModelSpec) {
+        viewModelScope.launch {
+            _localModelStatusMessage.value = null
+            _localModelStatusIsError.value = false
+            val customTreeUri = settingsRepo.getCurrentSettings().customModelFolderUri
+            container.localModelDownloader.startDownload(spec, customTreeUri)
+        }
+    }
+
+    fun cancelLocalModelDownload() {
+        container.localModelDownloader.cancelDownload()
+    }
+
+    fun deleteLocalModel(model: InstalledLocalModel, isPersian: Boolean) {
+        viewModelScope.launch {
+            container.localLlmRunner.release()
+            container.localModelStorageManager.deleteModelFiles(model)
+            val current = settingsRepo.getCurrentSettings()
+            val remaining = current.installedLocalModels.filterNot { it.modelId == model.modelId }
+            settingsRepo.saveInstalledLocalModels(remaining)
+            if (current.selectedLocalModelId == model.modelId) {
+                settingsRepo.setSelectedLocalModelId(remaining.firstOrNull()?.modelId.orEmpty())
+            }
+            _localModelStatusIsError.value = false
+            _localModelStatusMessage.value = if (isPersian) {
+                "مدل لوکال حذف شد: ${model.displayName}"
+            } else {
+                "Removed local model: ${model.displayName}"
+            }
+        }
+    }
+
+    fun importLocalModelUri(uri: Uri, isPersian: Boolean) {
+        viewModelScope.launch {
+            val inspected = container.localModelStorageManager.inspectImportedModel(uri)
+            if (inspected == null) {
+                _localModelStatusIsError.value = true
+                _localModelStatusMessage.value = if (isPersian) {
+                    "خواندن فایل مدل انتخاب‌شده ناموفق بود."
+                } else {
+                    "Could not inspect the selected model file."
+                }
+                return@launch
+            }
+            val current = settingsRepo.getCurrentSettings()
+            val updated = current.installedLocalModels.filterNot { it.modelId == inspected.modelId } + inspected
+            settingsRepo.saveInstalledLocalModels(updated)
+            settingsRepo.setSelectedLocalModelId(inspected.modelId)
+            _localModelStatusIsError.value = false
+            _localModelStatusMessage.value = if (isPersian) {
+                "مدل وارد شد و فعال است: ${inspected.displayName}"
+            } else {
+                "Imported & activated: ${inspected.displayName}"
+            }
+        }
+    }
+
+    fun setCustomModelFolderUri(uriString: String, isPersian: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setCustomModelFolderUri(uriString)
+            _localModelStatusIsError.value = false
+            _localModelStatusMessage.value = if (isPersian) {
+                "پوشه ذخیره‌سازی مدل‌ها تنظیم شد. مدل‌های بعدی در این پوشه ذخیره می‌شوند."
+            } else {
+                "Custom model folder saved. New downloads will be stored there."
+            }
+        }
+    }
+
+    fun scanSavedLocalModels(isPersian: Boolean) {
+        viewModelScope.launch {
+            val discovered = container.localModelStorageManager.scanPersistentDownloadsForKnownModels()
+            if (discovered.isEmpty()) {
+                _localModelStatusIsError.value = false
+                _localModelStatusMessage.value = if (isPersian) {
+                    "مدل ذخیره‌شده‌ای در پوشه Downloads/AiSmsModels یافت نشد."
+                } else {
+                    "No saved models found in Downloads/AiSmsModels."
+                }
+                return@launch
+            }
+            val current = settingsRepo.getCurrentSettings()
+            val merged = (current.installedLocalModels + discovered).distinctBy { it.modelId }
+            settingsRepo.saveInstalledLocalModels(merged)
+            if (current.selectedLocalModelId.isBlank()) {
+                settingsRepo.setSelectedLocalModelId(discovered.first().modelId)
+            }
+            _localModelStatusIsError.value = false
+            _localModelStatusMessage.value = if (isPersian) {
+                "${discovered.size} مدل ذخیره‌شده شناسایی شد."
+            } else {
+                "Found ${discovered.size} saved model(s)."
+            }
+        }
+    }
+
+    fun stopLocalModelTest(isPersian: Boolean) {
+        val job = localTestJob ?: return
+        aiClient.cancelLocalGeneration()
+        job.cancel(
+            CancellationException(
+                if (isPersian) "تست مدل لوکال متوقف شد." else "Local model test stopped."
+            )
+        )
+        localTestJob = null
+        _isTestingLocalModel.value = false
+        _localModelStatusIsError.value = false
+        _localModelStatusMessage.value = if (isPersian) {
+            "تست مدل لوکال توسط کاربر متوقف شد."
+        } else {
+            "Local model test stopped by user."
+        }
+    }
+
+    fun testLocalModel(isPersian: Boolean) {
+        if (_isTestingLocalModel.value) return
+        val job = viewModelScope.launch {
+            _isTestingLocalModel.value = true
+            _localModelStatusMessage.value = null
+            _localModelStatusIsError.value = false
+            try {
+                val current = settingsRepo.getCurrentSettings()
+                val result = aiClient.testLocalModel(current, isPersian)
+                result.fold(
+                    onSuccess = { reply ->
+                        _localModelStatusIsError.value = false
+                        _localModelStatusMessage.value = if (isPersian) {
+                            "پاسخ مدل لوکال:\n$reply"
+                        } else {
+                            "Local model reply:\n$reply"
+                        }
+                    },
+                    onFailure = { err ->
+                        _localModelStatusIsError.value = true
+                        _localModelStatusMessage.value = err.localizedMessage ?: err.message ?: "Local model test failed"
+                    }
+                )
+            } catch (_: CancellationException) {
+                _localModelStatusIsError.value = false
+                _localModelStatusMessage.value = if (isPersian) {
+                    "تست مدل لوکال توسط کاربر متوقف شد."
+                } else {
+                    "Local model test stopped by user."
+                }
+            } finally {
+                _isTestingLocalModel.value = false
+                localTestJob = null
+            }
+        }
+        localTestJob = job
+    }
+
+    fun dismissLocalModelStatus() {
+        _localModelStatusMessage.value = null
+        _localModelStatusIsError.value = false
     }
 
     // Google Drive Backup & Restore + Device OAuth Fallbacks

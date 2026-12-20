@@ -17,7 +17,9 @@ import com.example.data.local.AiContextMode
 import com.example.data.local.AiTopicEntity
 import com.example.data.local.ArchiveRangePreset
 import com.example.data.local.ConversationRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -145,6 +147,8 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
+
+    private var activeGenerationJob: Job? = null
 
     private val _isSummarizing = MutableStateFlow(false)
     val isSummarizing: StateFlow<Boolean> = _isSummarizing.asStateFlow()
@@ -364,11 +368,20 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         return ConversationExportFormatter.formatAiChatTopic(twm, format, isPersian)
     }
 
+    fun stopGeneration(strings: AppStrings) {
+        val job = activeGenerationJob ?: return
+        aiClient.cancelLocalGeneration()
+        job.cancel(CancellationException(strings.generationStoppedNotice))
+        activeGenerationJob = null
+        _isSending.value = false
+    }
+
     fun sendMessage(question: String, isPersian: Boolean, strings: AppStrings) {
         val cleanQuestion = question.trim()
         if (cleanQuestion.isEmpty() || _isSending.value) return
 
-        viewModelScope.launch {
+        val launchedJob = viewModelScope.launch {
+            var activeTopicIdForStop: Long? = null
             _isSending.value = true
             try {
                 val cfg = ensureEffectiveConfig()
@@ -408,6 +421,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     _activeSessionTopicId.value = topicId
                 }
+                activeTopicIdForStop = topicId
 
                 val priorHistory = chatArchiveRepo.getMessagesForTopicOnce(topicId)
                 val priorTokens = priorHistory.takeLast(6).sumOf {
@@ -508,10 +522,27 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     )
                 }
+            } catch (ce: CancellationException) {
+                val tid = activeTopicIdForStop
+                if (tid != null) {
+                    chatArchiveRepo.insertChatMessage(
+                        AiChatMessageEntity(
+                            topicId = tid,
+                            role = "ASSISTANT",
+                            text = ce.message?.takeIf { it.isNotBlank() } ?: strings.generationStoppedNotice,
+                            timestamp = System.currentTimeMillis(),
+                            isError = false
+                        )
+                    )
+                }
             } finally {
-                _isSending.value = false
+                if (activeGenerationJob == null || activeGenerationJob?.isActive != true) {
+                    _isSending.value = false
+                    activeGenerationJob = null
+                }
             }
         }
+        activeGenerationJob = launchedJob
     }
 
     private fun ensureEffectiveConfig(): AiChatContextConfig {

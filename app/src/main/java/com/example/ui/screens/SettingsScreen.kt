@@ -100,12 +100,17 @@ import com.example.core.localization.LocalCalendarMode
 import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.data.ai.AiSearchClient
+import com.example.data.ai.local.InstalledLocalModel
+import com.example.data.ai.local.LocalAiMode
+import com.example.data.ai.local.LocalModelDownloadState
+import com.example.data.ai.local.LocalModelSpec
 import com.example.data.drive.LocalBackupFileInfo
 import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
 import com.example.data.preferences.SettingsRepository
+import com.example.ui.components.LocalAiSettingsSection
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.ConnectionTestState
 import com.example.ui.viewmodel.DriveBackupUiState
@@ -166,7 +171,22 @@ fun SettingsScreen(
     onImportLocalBackup: () -> Unit,
     onCreateLocalJsonBackup: () -> Unit = {},
     onRestoreLocalJsonBackup: (String) -> Unit = {},
-    onDeleteLocalJsonBackup: (String) -> Unit = {}
+    onDeleteLocalJsonBackup: (String) -> Unit = {},
+    localModelDownloadState: LocalModelDownloadState = LocalModelDownloadState.Idle,
+    localModelStatusMessage: String? = null,
+    localModelStatusIsError: Boolean = false,
+    isTestingLocalModel: Boolean = false,
+    onLocalAiModeChange: (LocalAiMode) -> Unit = {},
+    onSelectLocalModel: (String) -> Unit = {},
+    onDownloadLocalModel: (LocalModelSpec) -> Unit = {},
+    onCancelLocalModelDownload: () -> Unit = {},
+    onDeleteLocalModel: (InstalledLocalModel) -> Unit = {},
+    onPickLocalModelFolder: () -> Unit = {},
+    onImportLocalModelFile: () -> Unit = {},
+    onScanSavedLocalModels: () -> Unit = {},
+    onTestLocalModel: () -> Unit = {},
+    onStopLocalModelTest: () -> Unit = {},
+    onDismissLocalModelStatus: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -1330,6 +1350,26 @@ fun SettingsScreen(
                     else -> Unit
                 }
             }
+
+            // 4b. Offline Local AI Models (Persian / LiteRT-LM / Persistent Storage)
+            LocalAiSettingsSection(
+                settings = settings,
+                downloadState = localModelDownloadState,
+                statusMessage = localModelStatusMessage,
+                statusIsError = localModelStatusIsError,
+                isTestingLocalModel = isTestingLocalModel,
+                onModeChange = onLocalAiModeChange,
+                onSelectModel = onSelectLocalModel,
+                onDownloadModel = onDownloadLocalModel,
+                onCancelDownload = onCancelLocalModelDownload,
+                onDeleteModel = onDeleteLocalModel,
+                onPickFolder = onPickLocalModelFolder,
+                onImportModelFile = onImportLocalModelFile,
+                onScanSavedModels = onScanSavedLocalModels,
+                onTestLocalModel = onTestLocalModel,
+                onStopLocalModelTest = onStopLocalModelTest,
+                onDismissStatus = onDismissLocalModelStatus
+            )
 
             // 5. Google Drive Backup & Restore + Device OAuth Fallbacks
             SettingsSectionCard(

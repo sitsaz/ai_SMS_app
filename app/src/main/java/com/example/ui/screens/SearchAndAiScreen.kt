@@ -93,6 +93,7 @@ fun SearchAndAiScreen(
     onShowExistingXml: (String, String, Int) -> Unit,
     onDismissXmlPreview: () -> Unit,
     onConfirmScopeAndSend: () -> Unit,
+    onStopAiGeneration: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onSearchResultClick: (SearchResultItem) -> Unit
 ) {
@@ -206,6 +207,7 @@ fun SearchAndAiScreen(
                     onShowExistingXml = onShowExistingXml,
                     onDismissXmlPreview = onDismissXmlPreview,
                     onConfirmScopeAndSend = onConfirmScopeAndSend,
+                    onStopGeneration = onStopAiGeneration,
                     onOpenSettings = onOpenSettings,
                     onMatchedItemClick = onSearchResultClick
                 )

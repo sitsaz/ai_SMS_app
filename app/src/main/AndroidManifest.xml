@@ -100,6 +100,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".sms.ScheduledSmsReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.ACTION_SEND_SCHEDULED_SMS" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".sms.RespondViaMessageService"
             android:exported="true"

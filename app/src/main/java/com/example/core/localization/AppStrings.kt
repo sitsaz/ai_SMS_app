@@ -365,6 +365,50 @@ interface AppStrings {
     val waitForReplyActiveListTitle: String
     val waitForReplyNoActive: String
     val waitForReplyTestSentToast: String
+    val sectionLocalAi: String
+    val localAiSubtitle: String
+    val localAiModeLabel: String
+    val localAiModeFallback: String
+    val localAiModeLocalOnly: String
+    val localAiModeCloudOnly: String
+    val localAiStorageKeepNote: String
+    val pickModelFolderButton: String
+    val importModelFileButton: String
+    val scanDownloadsModelsButton: String
+    val downloadModelButton: String
+    val cancelDownloadButton: String
+    val useModelButton: String
+    val activeModelBadge: String
+    val testLocalModelButton: String
+    val persianBadgeLabel: String
+    val keptAfterUninstallBadge: String
+    val scheduleSmsTitle: String
+    val scheduleSmsAction: String
+    val scheduledSmsListTitle: String
+    val noScheduledSms: String
+    val scheduledSmsAddedToast: String
+    val scheduledSmsCancelledToast: String
+    val sendNowButton: String
+    val pickDateButton: String
+    val pickTimeButton: String
+    val presetIn15Min: String
+    val presetIn1Hour: String
+    val presetIn3Hours: String
+    val presetTomorrow9Am: String
+    val statusPending: String
+    val statusCancelled: String
+    val stopGeneration: String
+    val generationStoppedNotice: String
+    val telemetryTitle: String
+    val telemetryRamLabel: String
+    val telemetryCpuLabel: String
+    val telemetryTempLabel: String
+    val telemetryBatteryLabel: String
+    val telemetryThermalLabel: String
+    val telemetryHeapLabel: String
+    val telemetryExpand: String
+    val telemetryCollapse: String
+    val telemetryActiveLocalAi: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -730,6 +774,50 @@ private object EnglishStrings : AppStrings {
     override val waitForReplyActiveListTitle = "Active watched senders"
     override val waitForReplyNoActive = "No active Waiting for Reply watches. Enable it inside any SMS thread."
     override val waitForReplyTestSentToast = "Urgent test alert sent"
+    override val sectionLocalAi = "Offline Local AI Models (Persian)"
+    override val localAiSubtitle = "Download a lightweight on-device model to chat and search offline when the cloud API is unavailable"
+    override val localAiModeLabel = "AI Execution Mode"
+    override val localAiModeFallback = "Cloud + Local Fallback"
+    override val localAiModeLocalOnly = "Local Only (Offline)"
+    override val localAiModeCloudOnly = "Cloud Only"
+    override val localAiStorageKeepNote = "Models are saved in Downloads/AiSmsModels (or your chosen folder) and are NOT deleted when the app is uninstalled."
+    override val pickModelFolderButton = "Choose Folder"
+    override val importModelFileButton = "Import Model File"
+    override val scanDownloadsModelsButton = "Scan Saved Models"
+    override val downloadModelButton = "Download"
+    override val cancelDownloadButton = "Cancel"
+    override val useModelButton = "Use Model"
+    override val activeModelBadge = "Active"
+    override val testLocalModelButton = "Test Local Model (Persian)"
+    override val persianBadgeLabel = "Persian"
+    override val keptAfterUninstallBadge = "Kept after uninstall"
+    override val scheduleSmsTitle = "Schedule SMS"
+    override val scheduleSmsAction = "Schedule"
+    override val scheduledSmsListTitle = "Scheduled Messages"
+    override val noScheduledSms = "No scheduled messages yet."
+    override val scheduledSmsAddedToast = "Message scheduled"
+    override val scheduledSmsCancelledToast = "Scheduled message cancelled"
+    override val sendNowButton = "Send Now"
+    override val pickDateButton = "Date"
+    override val pickTimeButton = "Time"
+    override val presetIn15Min = "+15 min"
+    override val presetIn1Hour = "+1 hour"
+    override val presetIn3Hours = "+3 hours"
+    override val presetTomorrow9Am = "Tomorrow 9:00"
+    override val statusPending = "Pending"
+    override val statusCancelled = "Cancelled"
+    override val stopGeneration = "Stop"
+    override val generationStoppedNotice = "Generation stopped by user."
+    override val telemetryTitle = "Local AI Monitor"
+    override val telemetryRamLabel = "RAM"
+    override val telemetryCpuLabel = "CPU"
+    override val telemetryTempLabel = "Temp"
+    override val telemetryBatteryLabel = "Battery"
+    override val telemetryThermalLabel = "Thermal"
+    override val telemetryHeapLabel = "App Heap"
+    override val telemetryExpand = "Expand monitor"
+    override val telemetryCollapse = "Collapse monitor"
+    override val telemetryActiveLocalAi = "Local AI Active"
 }
 
 private object PersianStrings : AppStrings {
@@ -1095,6 +1183,50 @@ private object PersianStrings : AppStrings {
     override val waitForReplyActiveListTitle = "فرستنده‌های در حال انتظار"
     override val waitForReplyNoActive = "مورد فعالی وجود ندارد. از داخل هر گفتگوی پیامکی دکمه انتظار پاسخ را فعال کنید."
     override val waitForReplyTestSentToast = "اعلان آزمایشی ارسال شد"
+    override val sectionLocalAi = "هوش مصنوعی آفلاین (مدل زبانی لوکال فارسی)"
+    override val localAiSubtitle = "دانلود مدل کم‌حجم موبایلی با درک فارسی برای استفاده آفلاین هنگام در دسترس نبودن API"
+    override val localAiModeLabel = "حالت اجرای هوش مصنوعی"
+    override val localAiModeFallback = "API + پشتیبان لوکال"
+    override val localAiModeLocalOnly = "فقط لوکال (آفلاین)"
+    override val localAiModeCloudOnly = "فقط API ابری"
+    override val localAiStorageKeepNote = "مدل‌ها در پوشه Downloads/AiSmsModels (یا پوشه انتخابی شما) ذخیره می‌شوند و با حذف برنامه پاک نمی‌شوند."
+    override val pickModelFolderButton = "انتخاب پوشه"
+    override val importModelFileButton = "افزودن فایل مدل"
+    override val scanDownloadsModelsButton = "جستجوی مدل‌های ذخیره‌شده"
+    override val downloadModelButton = "دانلود"
+    override val cancelDownloadButton = "لغو"
+    override val useModelButton = "انتخاب"
+    override val activeModelBadge = "فعال"
+    override val testLocalModelButton = "تست مدل لوکال (فارسی)"
+    override val persianBadgeLabel = "فارسی"
+    override val keptAfterUninstallBadge = "حفظ پس از حذف برنامه"
+    override val scheduleSmsTitle = "ارسال زمان‌بندی‌شده پیامک"
+    override val scheduleSmsAction = "زمان‌بندی"
+    override val scheduledSmsListTitle = "پیامک‌های زمان‌بندی‌شده"
+    override val noScheduledSms = "هنوز پیامک زمان‌بندی‌شده‌ای ثبت نشده است."
+    override val scheduledSmsAddedToast = "پیامک با موفقیت زمان‌بندی شد"
+    override val scheduledSmsCancelledToast = "ارسال زمان‌بندی‌شده لغو شد"
+    override val sendNowButton = "ارسال الان"
+    override val pickDateButton = "انتخاب تاریخ"
+    override val pickTimeButton = "انتخاب ساعت"
+    override val presetIn15Min = "۱۵ دقیقه دیگر"
+    override val presetIn1Hour = "۱ ساعت دیگر"
+    override val presetIn3Hours = "۳ ساعت دیگر"
+    override val presetTomorrow9Am = "فردا ساعت ۹"
+    override val statusPending = "در صف ارسال"
+    override val statusCancelled = "لغو شده"
+    override val stopGeneration = "توقف پردازش"
+    override val generationStoppedNotice = "پردازش توسط کاربر متوقف شد."
+    override val telemetryTitle = "پایش منابع هوش مصنوعی محلی"
+    override val telemetryRamLabel = "رم"
+    override val telemetryCpuLabel = "پردازنده"
+    override val telemetryTempLabel = "دما"
+    override val telemetryBatteryLabel = "باتری"
+    override val telemetryThermalLabel = "وضعیت حرارتی"
+    override val telemetryHeapLabel = "حافظه برنامه"
+    override val telemetryExpand = "نمایش گراف‌ها"
+    override val telemetryCollapse = "جمع کردن پایشگر"
+    override val telemetryActiveLocalAi = "هوش مصنوعی محلی فعال"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

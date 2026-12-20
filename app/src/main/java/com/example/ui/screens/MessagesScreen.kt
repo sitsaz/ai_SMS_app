@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sms
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -90,8 +93,12 @@ import com.example.data.local.DeliveryStatus
 import com.example.data.search.SearchResultItem
 import com.example.data.sms.ContactItem
 import com.example.sms.ReplyWatch
+import com.example.sms.ScheduledSmsItem
+import com.example.sms.ScheduledSmsStatus
 import com.example.ui.components.ContactsPickerSheet
+import com.example.ui.components.CreatorAttributionBanner
 import com.example.ui.components.DeliveryStatusIndicator
+import com.example.ui.components.ScheduledSmsBottomSheet
 import com.example.ui.components.SearchResultCard
 import com.example.ui.components.SenderAvatar
 import com.example.ui.viewmodel.SystemStatusState
@@ -121,7 +128,11 @@ fun MessagesScreen(
     onMarkAllRead: () -> Unit = {},
     onOpenArchive: () -> Unit = {},
     replyWatches: List<ReplyWatch> = emptyList(),
-    onToggleReplyWatch: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> }
+    onToggleReplyWatch: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> },
+    scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
+    onCancelScheduledSms: (Long) -> Unit = {},
+    onDeleteScheduledSms: (Long) -> Unit = {},
+    onSendScheduledSmsNow: (Long) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -129,11 +140,15 @@ fun MessagesScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showContactsSheet by remember { mutableStateOf(false) }
+    var showScheduledSheet by remember { mutableStateOf(false) }
     var threadActionTarget by remember { mutableStateOf<ConversationRow?>(null) }
     var threadPendingDelete by remember { mutableStateOf<ConversationRow?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val hasUnread = remember(conversations) { conversations.any { it.unreadCount > 0 } }
+    val pendingScheduledCount = remember(scheduledSmsList) {
+        scheduledSmsList.count { it.status == ScheduledSmsStatus.PENDING }
+    }
 
     BackHandler(enabled = isSearchExpanded) {
         onSearchExpandedChange(false)
@@ -247,6 +262,30 @@ fun MessagesScreen(
                                     contentDescription = strings.markAllAsRead,
                                     tint = if (hasUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            IconButton(
+                                onClick = { showScheduledSheet = true },
+                                modifier = Modifier.testTag("open_scheduled_sms_button")
+                            ) {
+                                if (pendingScheduledCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge {
+                                                Text(DateUtils.formatNumber(pendingScheduledCount, isPersian))
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Schedule,
+                                            contentDescription = strings.scheduledSmsListTitle
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = strings.scheduledSmsListTitle
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = onOpenArchive,
@@ -387,6 +426,10 @@ fun MessagesScreen(
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
+                }
+
+                item(key = "creator_attribution_home") {
+                    CreatorAttributionBanner()
                 }
 
                 if (conversations.isEmpty()) {
@@ -599,6 +642,19 @@ fun MessagesScreen(
                 onStartChatWithAddress(addr)
             },
             onDismiss = { showContactsSheet = false }
+        )
+    }
+
+    if (showScheduledSheet) {
+        ScheduledSmsBottomSheet(
+            items = scheduledSmsList,
+            onSendNow = { id -> onSendScheduledSmsNow(id) },
+            onCancel = { id ->
+                onCancelScheduledSms(id)
+                scope.launch { snackbarHostState.showSnackbar(strings.scheduledSmsCancelledToast) }
+            },
+            onDelete = { id -> onDeleteScheduledSms(id) },
+            onDismiss = { showScheduledSheet = false }
         )
     }
 
