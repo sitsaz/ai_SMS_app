@@ -69,7 +69,27 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material3.AssistChip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.core.compat.AndroidCompat
+import com.example.core.links.DeepLinkTarget
+import com.example.core.links.LinkExtractor
+import com.example.core.links.NotificationDeepLinkParser
 import com.example.core.localization.DateFormatter
 import com.example.core.localization.DateUtils
 import com.example.core.localization.LocalCalendarMode
@@ -79,6 +99,7 @@ import com.example.core.localization.resolveIsPersian
 import com.example.data.archive.ConversationExportFormat
 import com.example.data.search.ArchiveItemSource
 import com.example.data.search.SearchResultItem
+import com.example.ui.components.ClickableNotificationText
 import com.example.ui.components.SmsPermissionRationaleDialog
 import com.example.ui.components.SmsPermissionSettingsDialog
 import com.example.ui.navigation.AIChatRoute
@@ -105,9 +126,11 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     companion object {
-        const val EXTRA_OPEN_THREAD_ID = "extra_open_thread_id"
-        const val EXTRA_OPEN_ADDRESS = "extra_open_address"
-        const val EXTRA_OPEN_MESSAGE_ID = "extra_open_message_id"
+        const val EXTRA_OPEN_DESTINATION = NotificationDeepLinkParser.EXTRA_OPEN_DESTINATION
+        const val EXTRA_OPEN_THREAD_ID = NotificationDeepLinkParser.EXTRA_OPEN_THREAD_ID
+        const val EXTRA_OPEN_ADDRESS = NotificationDeepLinkParser.EXTRA_OPEN_ADDRESS
+        const val EXTRA_OPEN_MESSAGE_ID = NotificationDeepLinkParser.EXTRA_OPEN_MESSAGE_ID
+        const val EXTRA_OPEN_TOPIC_ID = NotificationDeepLinkParser.EXTRA_OPEN_TOPIC_ID
     }
 
     private var launchIntentState by mutableStateOf<Intent?>(null)
@@ -167,6 +190,7 @@ private fun AiSmsManagerRoot(
     val conversations by mainVm.conversations.collectAsStateWithLifecycle()
     val contacts by mainVm.contacts.collectAsStateWithLifecycle()
     val notifications by mainVm.notifications.collectAsStateWithLifecycle()
+    val replyWatches by mainVm.replyWatches.collectAsStateWithLifecycle()
     val isSyncing by mainVm.isSyncing.collectAsStateWithLifecycle()
     val systemStatus by mainVm.systemStatus.collectAsStateWithLifecycle()
     val isSmsSearchExpanded by mainVm.isSmsSearchExpanded.collectAsStateWithLifecycle()
@@ -175,11 +199,14 @@ private fun AiSmsManagerRoot(
 
     val filterState by searchAiVm.filterState.collectAsStateWithLifecycle()
     val localResults by searchAiVm.localResults.collectAsStateWithLifecycle()
+    val availableSenders by searchAiVm.availableSenders.collectAsStateWithLifecycle()
     val topics by searchAiVm.topics.collectAsStateWithLifecycle()
     val activeTopicId by searchAiVm.activeTopicId.collectAsStateWithLifecycle()
     val activeTopic by searchAiVm.activeTopic.collectAsStateWithLifecycle()
     val chatMessages by searchAiVm.chatMessages.collectAsStateWithLifecycle()
     val isAiSending by searchAiVm.isAiSending.collectAsStateWithLifecycle()
+    val isTopicsSummarizing by searchAiVm.isSummarizing.collectAsStateWithLifecycle()
+    val topicsSummaryText by searchAiVm.topicSummaryDialogText.collectAsStateWithLifecycle()
     val showScopeSheet by searchAiVm.showScopeSheet.collectAsStateWithLifecycle()
     val pendingQuestion by searchAiVm.pendingQuestion.collectAsStateWithLifecycle()
     val scopeDraft by searchAiVm.scopeDraft.collectAsStateWithLifecycle()
@@ -191,8 +218,10 @@ private fun AiSmsManagerRoot(
     val selectedArchivedSearch by searchAiVm.selectedArchivedSearch.collectAsStateWithLifecycle()
     val selectedArchivedAiChat by searchAiVm.selectedArchivedAiChat.collectAsStateWithLifecycle()
     val searchSavedTick by searchAiVm.searchSavedTick.collectAsStateWithLifecycle()
+    val localBackups by settingsVm.localBackups.collectAsStateWithLifecycle()
 
     val showDefaultSmsBanner by mainVm.shouldShowDefaultSmsBanner.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
 
     var selectedNotificationDetail by remember { mutableStateOf<SearchResultItem?>(null) }
     var showSmsRationaleDialog by remember { mutableStateOf(false) }
@@ -466,20 +495,42 @@ private fun AiSmsManagerRoot(
             return@LaunchedEffect
         }
 
-        val threadIdExtra = intent.getLongExtra(MainActivity.EXTRA_OPEN_THREAD_ID, -1L)
-        val addressExtra = intent.getStringExtra(MainActivity.EXTRA_OPEN_ADDRESS)
-        val msgIdExtra = intent.getLongExtra(MainActivity.EXTRA_OPEN_MESSAGE_ID, -1L)
-
-        if (threadIdExtra > 0L && !addressExtra.isNullOrBlank()) {
-            navController.navigate(ThreadRoute(threadIdExtra, addressExtra, msgIdExtra))
-            onConsumeIntent()
-        } else if (intent.action == Intent.ACTION_SENDTO || intent.action == Intent.ACTION_SEND) {
-            val recipient = intent.data?.schemeSpecificPart?.trim().orEmpty()
-            if (recipient.isNotEmpty()) {
-                val resolvedThread = mainVm.resolveThreadForAddress(recipient)
-                navController.navigate(ThreadRoute(resolvedThread, recipient, -1L))
+        when (val target = NotificationDeepLinkParser.parse(intent)) {
+            is DeepLinkTarget.Thread -> {
+                val resolvedAddress = target.address.ifBlank {
+                    conversations.firstOrNull { it.threadId == target.threadId }?.address.orEmpty()
+                }
+                if (resolvedAddress.isNotBlank()) {
+                    navController.navigate(ThreadRoute(target.threadId, resolvedAddress, target.messageId)) {
+                        launchSingleTop = true
+                    }
+                } else {
+                    navController.navigate(MessagesRoute) { launchSingleTop = true }
+                }
+                onConsumeIntent()
             }
-            onConsumeIntent()
+            is DeepLinkTarget.AiTopic -> {
+                navController.navigate(AIChatRoute(topicId = target.topicId)) {
+                    launchSingleTop = true
+                }
+                onConsumeIntent()
+            }
+            DeepLinkTarget.Notifications -> {
+                navController.navigate(NotificationsRoute) { launchSingleTop = true }
+                onConsumeIntent()
+            }
+            DeepLinkTarget.Archive -> {
+                navController.navigate(ArchiveRoute) { launchSingleTop = true }
+                onConsumeIntent()
+            }
+            is DeepLinkTarget.ComposeRecipient -> {
+                val resolvedThread = mainVm.resolveThreadForAddress(target.recipient)
+                navController.navigate(ThreadRoute(resolvedThread, target.recipient, -1L)) {
+                    launchSingleTop = true
+                }
+                onConsumeIntent()
+            }
+            null -> Unit
         }
     }
 
@@ -594,7 +645,17 @@ private fun AiSmsManagerRoot(
                         onTogglePinThread = mainVm::setThreadPinned,
                         onDeleteThread = { mainVm.deleteThread(it) },
                         onMarkAllRead = mainVm::markAllMessagesRead,
-                        onOpenArchive = { navController.navigate(ArchiveRoute) }
+                        onOpenArchive = { navController.navigate(ArchiveRoute) },
+                        replyWatches = replyWatches,
+                        onToggleReplyWatch = { tid, addr, name ->
+                            mainVm.toggleReplyWatch(tid, addr, name) { enabled ->
+                                Toast.makeText(
+                                    context,
+                                    if (enabled) strings.waitForReplyEnabledToast else strings.waitForReplyStoppedToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     )
                 }
 
@@ -602,6 +663,7 @@ private fun AiSmsManagerRoot(
                     SearchAndAiScreen(
                         filterState = filterState,
                         localResults = localResults,
+                        availableSenders = availableSenders,
                         recentSearches = recentSearches,
                         selectedArchivedSearch = selectedArchivedSearch,
                         searchSavedTick = searchSavedTick,
@@ -611,6 +673,8 @@ private fun AiSmsManagerRoot(
                         activeTopic = activeTopic,
                         chatMessages = chatMessages,
                         isAiSending = isAiSending,
+                        isSummarizing = isTopicsSummarizing,
+                        summaryDialogText = topicsSummaryText,
                         showScopeSheet = showScopeSheet,
                         pendingQuestion = pendingQuestion,
                         scopeDraft = scopeDraft,
@@ -620,6 +684,8 @@ private fun AiSmsManagerRoot(
                         onSortChange = searchAiVm::updateSortOrder,
                         onSourceChange = searchAiVm::updateSourceFilter,
                         onDirectionChange = searchAiVm::updateDirectionFilter,
+                        onCategoryChange = searchAiVm::updateCategoryFilter,
+                        onSenderChange = searchAiVm::updateSenderFilter,
                         onDateRangeChange = searchAiVm::updateLocalDateRange,
                         onClearDateRange = searchAiVm::clearLocalDateRange,
                         onSaveSearchNow = { searchAiVm.saveCurrentSearchNow() },
@@ -631,6 +697,8 @@ private fun AiSmsManagerRoot(
                         onNewTopic = searchAiVm::startNewTopic,
                         onDeleteTopic = searchAiVm::deleteTopic,
                         onAskQuestion = searchAiVm::requestScopeAndSend,
+                        onSummarizeTopic = { searchAiVm.summarizeActiveTopic(isPersian) },
+                        onDismissSummaryDialog = searchAiVm::dismissTopicSummary,
                         onOpenScopeEditor = searchAiVm::openScopeEditorOnly,
                         onDismissScopeSheet = searchAiVm::dismissScopeSheet,
                         onUpdateScopeDraft = searchAiVm::updateScopeDraft,
@@ -701,6 +769,7 @@ private fun AiSmsManagerRoot(
                         onOpenAppSettings = { navigateTopTab(SettingsRoute) },
                         onDeleteNotification = mainVm::deleteNotification,
                         onClearAll = mainVm::clearAllNotifications,
+                        onRefreshNotifications = mainVm::refreshNotificationsListener,
                         onAskAiAboutNotifications = {
                             navController.navigate(AIChatRoute(source = "NOTIFICATIONS", threadId = -1L))
                         }
@@ -723,6 +792,8 @@ private fun AiSmsManagerRoot(
                     val aiArchivedSessions by aiChatVm.archivedSessions.collectAsStateWithLifecycle()
                     val aiActiveTopicId by aiChatVm.activeSessionTopicId.collectAsStateWithLifecycle()
                     val aiSending by aiChatVm.isSending.collectAsStateWithLifecycle()
+                    val aiSummarizing by aiChatVm.isSummarizing.collectAsStateWithLifecycle()
+                    val aiSummaryText by aiChatVm.topicSummaryDialogText.collectAsStateWithLifecycle()
                     val aiXmlPreview by aiChatVm.xmlPreview.collectAsStateWithLifecycle()
 
                     AIChatScreen(
@@ -737,6 +808,8 @@ private fun AiSmsManagerRoot(
                         archivedSessions = aiArchivedSessions,
                         activeTopicId = aiActiveTopicId,
                         isSending = aiSending,
+                        isSummarizing = aiSummarizing,
+                        summaryDialogText = aiSummaryText,
                         xmlPreview = aiXmlPreview,
                         onSelectSource = aiChatVm::selectSource,
                         onSelectThread = aiChatVm::selectThread,
@@ -746,6 +819,8 @@ private fun AiSmsManagerRoot(
                         onNewChat = aiChatVm::startNewSession,
                         onLoadArchivedSession = aiChatVm::loadArchivedSession,
                         onDeleteArchivedSession = aiChatVm::deleteArchivedSession,
+                        onSummarizeTopic = { aiChatVm.summarizeActiveTopic(isPersian) },
+                        onDismissSummaryDialog = aiChatVm::dismissTopicSummary,
                         onPreviewCurrentXml = { q ->
                             aiChatVm.previewCurrentXmlPrompt(q, isPersian, strings)
                         },
@@ -775,6 +850,7 @@ private fun AiSmsManagerRoot(
                         testState = testState,
                         modelsState = modelsState,
                         driveState = driveState,
+                        localBackups = localBackups,
                         apkPackageName = settingsVm.apkPackageName,
                         apkSha1Fingerprint = settingsVm.apkSha1Fingerprint,
                         onLanguageChange = settingsVm::setLanguage,
@@ -793,6 +869,18 @@ private fun AiSmsManagerRoot(
                                 ringtoneUriString = settings.smsRingtoneUri,
                                 vibrate = enabled
                             )
+                        },
+                        onAutoCopyOtpChange = settingsVm::setAutoCopyOtp,
+                        onAddBlockedPackage = settingsVm::addBlockedPackage,
+                        onRemoveBlockedPackage = settingsVm::removeBlockedPackage,
+                        onAddBlockedKeyword = settingsVm::addBlockedKeyword,
+                        onRemoveBlockedKeyword = settingsVm::removeBlockedKeyword,
+                        onReplyWatchIntervalChange = settingsVm::setReplyWatchIntervalMinutes,
+                        onReplyWatchVibrateChange = settingsVm::setReplyWatchVibrate,
+                        onStopReplyWatch = settingsVm::stopReplyWatch,
+                        onTestReplyWatchAlert = {
+                            settingsVm.sendTestReplyWatchAlert(isPersian)
+                            Toast.makeText(context, strings.waitForReplyTestSentToast, Toast.LENGTH_SHORT).show()
                         },
                         onPickSmsRingtone = launchRingtonePicker,
                         onOpenSmsChannelSettings = {
@@ -885,6 +973,13 @@ private fun AiSmsManagerRoot(
                         },
                         onImportLocalBackup = {
                             importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                        },
+                        onCreateLocalJsonBackup = { settingsVm.createLocalJsonBackup(isPersian) },
+                        onRestoreLocalJsonBackup = { fileName ->
+                            settingsVm.restoreLocalJsonBackup(fileName, isPersian)
+                        },
+                        onDeleteLocalJsonBackup = { fileName ->
+                            settingsVm.deleteLocalJsonBackup(fileName, isPersian)
                         }
                     )
                 }
@@ -931,6 +1026,21 @@ private fun AiSmsManagerRoot(
                                 if (exported != null) {
                                     startConversationExport("sms_thread_${route.threadId}", format, exported)
                                 }
+                            }
+                        },
+                        quickReplyTemplates = settings.resolvedQuickReplies(isPersian),
+                        onAddQuickReply = { text -> settingsVm.addQuickReplyTemplate(text, isPersian) },
+                        onDeleteQuickReply = { text -> settingsVm.deleteQuickReplyTemplate(text, isPersian) },
+                        onResetQuickReplies = { settingsVm.resetQuickReplyTemplates() },
+                        activeReplyWatch = replyWatches.firstOrNull { it.matchesSender(route.threadId, route.address) },
+                        replyWatchIntervalMinutes = settings.replyWatchIntervalMinutes,
+                        onToggleReplyWatch = { name ->
+                            mainVm.toggleReplyWatch(route.threadId, route.address, name) { enabled ->
+                                Toast.makeText(
+                                    context,
+                                    if (enabled) strings.waitForReplyEnabledToast else strings.waitForReplyStoppedToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     )
@@ -1084,23 +1194,91 @@ private fun AiSmsManagerRoot(
     }
 
     selectedNotificationDetail?.let { notifItem ->
+        val urls = remember(notifItem.body) { LinkExtractor.extractUrlsFromTexts(notifItem.body) }
+        val phones = remember(notifItem.body) { LinkExtractor.extractPhoneNumbers(notifItem.body) }
+        val fullCopyText = remember(notifItem, urls, phones) {
+            buildString {
+                append(notifItem.senderDisplayName)
+                if (notifItem.senderSecondary.isNotBlank()) {
+                    append(" • ").append(notifItem.senderSecondary)
+                }
+                append("\n\n").append(notifItem.body)
+                if (urls.isNotEmpty()) {
+                    append("\n\n").append(urls.joinToString("\n"))
+                }
+                if (phones.isNotEmpty()) {
+                    append("\n").append(phones.joinToString(" • "))
+                }
+            }
+        }
         AlertDialog(
             onDismissRequest = { selectedNotificationDetail = null },
             title = { Text("${notifItem.senderDisplayName} • ${notifItem.senderSecondary}") },
             text = {
-                Text(
-                    text = "${notifItem.body}\n\n${DateFormatter.formatDualTimestamp(notifItem.timestamp, calendarMode, usePersianDigits = isPersian)}",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ClickableNotificationText(
+                        text = notifItem.body,
+                        style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        onOpenUrl = { url -> LinkExtractor.openUrlSafely(context, url) },
+                        onOpenPhone = { phone -> LinkExtractor.openDialerSafely(context, phone) }
+                    )
+                    if (urls.isNotEmpty()) {
+                        urls.take(4).forEach { url ->
+                            AssistChip(
+                                onClick = { LinkExtractor.openUrlSafely(context, url) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(url, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                    if (phones.isNotEmpty()) {
+                        phones.take(4).forEach { phone ->
+                            AssistChip(
+                                onClick = { LinkExtractor.openDialerSafely(context, phone) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(phone, maxLines = 1) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = DateFormatter.formatDualTimestamp(notifItem.timestamp, calendarMode, usePersianDigits = isPersian),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        selectedNotificationDetail = null
-                        navController.navigate(NotificationsRoute)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(fullCopyText))
+                            Toast.makeText(context, strings.copiedToClipboard, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.testTag("search_notif_detail_copy_button")
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.copyToClipboard)
                     }
-                ) {
-                    Text(strings.tabNotifications)
+                    TextButton(
+                        onClick = {
+                            selectedNotificationDetail = null
+                            navController.navigate(NotificationsRoute)
+                        }
+                    ) {
+                        Text(strings.tabNotifications)
+                    }
                 }
             },
             dismissButton = {

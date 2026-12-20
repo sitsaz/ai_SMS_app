@@ -76,9 +76,11 @@ import com.example.data.local.AiTopicEntity
 import com.example.data.local.SearchDirectionFilter
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SearchSourceFilter
+import com.example.data.ai.XmlArchiveBuilder
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.SearchResultCard
+import com.example.ui.components.TextHighlighter
 import com.example.ui.viewmodel.AiChatArchiveEntry
 import com.example.ui.viewmodel.AiChatDisplayMessage
 
@@ -271,6 +273,7 @@ fun SearchAndAiArchivePane(
                         is UnifiedArchiveCardItem.SearchItem -> {
                             ArchivedSearchCard(
                                 entry = item.entry,
+                                highlightQuery = filterQuery,
                                 isPersian = isPersian,
                                 calendarMode = calendarMode,
                                 strings = strings,
@@ -282,6 +285,7 @@ fun SearchAndAiArchivePane(
                         is UnifiedArchiveCardItem.AiChatItem -> {
                             ArchivedAiChatCard(
                                 entry = item.entry,
+                                highlightQuery = filterQuery,
                                 isPersian = isPersian,
                                 calendarMode = calendarMode,
                                 strings = strings,
@@ -318,6 +322,7 @@ fun SearchAndAiArchivePane(
         ArchivedAiChatSheet(
             topic = topic,
             messages = msgs,
+            extraHighlightQuery = filterQuery,
             isPersian = isPersian,
             calendarMode = calendarMode,
             strings = strings,
@@ -339,6 +344,7 @@ fun SearchAndAiArchivePane(
 @Composable
 private fun ArchivedSearchCard(
     entry: SearchHistoryEntity,
+    highlightQuery: String,
     isPersian: Boolean,
     calendarMode: com.example.core.localization.CalendarMode,
     strings: AppStrings,
@@ -349,6 +355,11 @@ private fun ArchivedSearchCard(
     val title = entry.query.ifBlank { strings.filterDateRange }
     val originLabel = if (entry.origin == "SMS_BAR") strings.originSmsBar else strings.originSearchTab
     val metaLine = buildSearchFilterSummary(entry, isPersian, calendarMode, strings)
+    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
+    val annotatedTitle = remember(title, highlightQuery, highlightBg, highlightFg) {
+        TextHighlighter.buildHighlightedText(title, highlightQuery, highlightBg, highlightFg)
+    }
 
     Card(
         modifier = Modifier
@@ -392,7 +403,7 @@ private fun ArchivedSearchCard(
                         }
                     }
                     Text(
-                        text = title,
+                        text = annotatedTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -465,6 +476,7 @@ private fun ArchivedSearchCard(
 @Composable
 private fun ArchivedAiChatCard(
     entry: AiChatArchiveEntry,
+    highlightQuery: String,
     isPersian: Boolean,
     calendarMode: com.example.core.localization.CalendarMode,
     strings: AppStrings,
@@ -478,6 +490,14 @@ private fun ArchivedAiChatCard(
         strings.originAiTopicsTab
     }
     val previewText = entry.parsedSummary.ifBlank { entry.latestAnswerPreview.ifBlank { entry.firstUserPrompt } }
+    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
+    val annotatedTitle = remember(entry.topic.title, highlightQuery, highlightBg, highlightFg) {
+        TextHighlighter.buildHighlightedText(entry.topic.title, highlightQuery, highlightBg, highlightFg)
+    }
+    val annotatedPreview = remember(previewText, highlightQuery, highlightBg, highlightFg) {
+        TextHighlighter.buildHighlightedText(previewText, highlightQuery, highlightBg, highlightFg)
+    }
 
     Card(
         modifier = Modifier
@@ -521,7 +541,7 @@ private fun ArchivedAiChatCard(
                         }
                     }
                     Text(
-                        text = entry.topic.title,
+                        text = annotatedTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -561,7 +581,7 @@ private fun ArchivedAiChatCard(
             if (previewText.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = previewText,
+                    text = annotatedPreview,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -723,6 +743,7 @@ private fun ArchivedSearchResultsSheet(
 private fun ArchivedAiChatSheet(
     topic: AiTopicEntity,
     messages: List<AiChatDisplayMessage>,
+    extraHighlightQuery: String = "",
     isPersian: Boolean,
     calendarMode: com.example.core.localization.CalendarMode,
     strings: AppStrings,
@@ -956,9 +977,15 @@ private fun ArchivedAiChatSheet(
                                             modifier = Modifier.padding(horizontal = 6.dp)
                                         )
                                     }
+                                    val msgIndex = messages.indexOf(item)
+                                    val derivedHighlight = extraHighlightQuery.ifBlank {
+                                        val prevUser = messages.take(msgIndex.coerceAtLeast(0))
+                                            .lastOrNull { it.entity.role == "USER" }?.entity?.text.orEmpty()
+                                        XmlArchiveBuilder.extractSearchKeywords(prevUser).joinToString(" ")
+                                    }
                                     SearchResultCard(
                                         item = matched,
-                                        highlightQuery = "",
+                                        highlightQuery = derivedHighlight,
                                         isPersian = isPersian,
                                         calendarMode = calendarMode,
                                         strings = strings,

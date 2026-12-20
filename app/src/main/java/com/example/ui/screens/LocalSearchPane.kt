@@ -24,10 +24,14 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,8 +60,10 @@ import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SearchSortOrder
 import com.example.data.local.SearchSourceFilter
 import com.example.data.search.SearchResultItem
+import com.example.notifications.NotificationCategory
 import com.example.ui.components.BilingualDateRangeDialog
 import com.example.ui.components.SearchResultCard
+import com.example.ui.components.categoryDisplayName
 import com.example.ui.viewmodel.LocalSearchFilterState
 import kotlinx.coroutines.delay
 
@@ -65,12 +71,15 @@ import kotlinx.coroutines.delay
 fun LocalSearchPane(
     filterState: LocalSearchFilterState,
     results: List<SearchResultItem>,
+    availableSenders: List<String> = emptyList(),
     recentSearches: List<SearchHistoryEntity> = emptyList(),
     searchSavedTick: Long = 0L,
     onQueryChange: (String) -> Unit,
     onSortChange: (SearchSortOrder) -> Unit,
     onSourceChange: (SearchSourceFilter) -> Unit,
     onDirectionChange: (SearchDirectionFilter) -> Unit,
+    onCategoryChange: (NotificationCategory?) -> Unit = {},
+    onSenderChange: (String) -> Unit = {},
     onDateRangeChange: (Long, Long) -> Unit,
     onClearDateRange: () -> Unit,
     onSaveSearch: () -> Unit = {},
@@ -82,6 +91,7 @@ fun LocalSearchPane(
     val calendarMode = LocalCalendarMode.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var showDateDialog by remember { mutableStateOf(false) }
+    var showSenderMenu by remember { mutableStateOf(false) }
     var showSavedBadge by remember { mutableStateOf(false) }
 
     LaunchedEffect(searchSavedTick) {
@@ -258,6 +268,79 @@ fun LocalSearchPane(
                     onClick = onClearDateRange,
                     label = { Text(strings.clearDateFilter) }
                 )
+            }
+        }
+
+        // Category + Sender/App advanced filter row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.FilterList,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Box {
+                FilterChip(
+                    selected = filterState.senderFilter.isNotBlank(),
+                    onClick = { showSenderMenu = true },
+                    leadingIcon = {
+                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = {
+                        Text(
+                            text = filterState.senderFilter.ifBlank { strings.senderFilterLabel },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier.testTag("search_sender_filter_chip")
+                )
+                DropdownMenu(
+                    expanded = showSenderMenu,
+                    onDismissRequest = { showSenderMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(strings.filterAll) },
+                        onClick = {
+                            showSenderMenu = false
+                            onSenderChange("")
+                        }
+                    )
+                    availableSenders.take(25).forEach { sender ->
+                        DropdownMenuItem(
+                            text = { Text(sender, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = {
+                                showSenderMenu = false
+                                onSenderChange(sender)
+                            }
+                        )
+                    }
+                }
+            }
+            if (filterState.sourceFilter != SearchSourceFilter.SMS_ONLY) {
+                FilterChip(
+                    selected = filterState.categoryFilter == null,
+                    onClick = { onCategoryChange(null) },
+                    label = { Text(strings.categoryAll) },
+                    modifier = Modifier.testTag("search_category_all_chip")
+                )
+                NotificationCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = filterState.categoryFilter == cat,
+                        onClick = {
+                            onCategoryChange(if (filterState.categoryFilter == cat) null else cat)
+                        },
+                        label = { Text(categoryDisplayName(cat, strings)) },
+                        modifier = Modifier.testTag("search_category_chip_${cat.name}")
+                    )
+                }
             }
         }
 

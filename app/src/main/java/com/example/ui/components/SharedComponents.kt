@@ -154,6 +154,11 @@ fun DeliveryStatusIndicator(
             MaterialTheme.colorScheme.secondary,
             strings.statusDelivered
         )
+        DeliveryStatus.READ -> Triple(
+            Icons.Default.DoneAll,
+            MaterialTheme.colorScheme.primary,
+            strings.statusRead
+        )
         DeliveryStatus.FAILED -> Triple(
             Icons.Default.ErrorOutline,
             MaterialTheme.colorScheme.error,
@@ -193,13 +198,19 @@ fun SearchResultCard(
     calendarMode: CalendarMode = LocalCalendarMode.current
 ) {
     val isNotif = item.source == ArchiveItemSource.NOTIFICATION
-    val highlightBg = MaterialTheme.colorScheme.primaryContainer
-    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
     val clipboard = LocalClipboardManager.current
     var copied by remember(item.refId) { mutableStateOf(false) }
 
+    val annotatedSender = remember(item.senderDisplayName, highlightQuery, highlightBg, highlightFg) {
+        TextHighlighter.buildHighlightedText(item.senderDisplayName, highlightQuery, highlightBg, highlightFg)
+    }
+    val annotatedSecondary = remember(item.senderSecondary, highlightQuery, highlightBg, highlightFg) {
+        TextHighlighter.buildHighlightedText(item.senderSecondary, highlightQuery, highlightBg, highlightFg)
+    }
     val annotatedBody = remember(item.body, highlightQuery, highlightBg, highlightFg) {
-        buildHighlightedText(item.body, highlightQuery, highlightBg, highlightFg)
+        TextHighlighter.buildHighlightedText(item.body, highlightQuery, highlightBg, highlightFg)
     }
 
     Card(
@@ -225,14 +236,14 @@ fun SearchResultCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.senderDisplayName,
+                        text = annotatedSender,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = item.senderSecondary,
+                        text = annotatedSecondary,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = if (isNotif) MaterialTheme.typography.bodySmall.fontFamily else JetBrainsMonoFontFamily
                         ),
@@ -356,34 +367,6 @@ fun SearchResultCard(
                     }
                 }
             }
-        }
-    }
-}
-
-private fun buildHighlightedText(
-    body: String,
-    query: String,
-    highlightBg: androidx.compose.ui.graphics.Color,
-    highlightFg: androidx.compose.ui.graphics.Color
-): AnnotatedString {
-    val cleanQuery = query.trim()
-    if (cleanQuery.isEmpty()) return AnnotatedString(body)
-    return buildAnnotatedString {
-        append(body)
-        val lowerBody = body.lowercase()
-        val lowerQuery = cleanQuery.lowercase()
-        var index = lowerBody.indexOf(lowerQuery)
-        while (index >= 0) {
-            addStyle(
-                style = SpanStyle(
-                    background = highlightBg,
-                    color = highlightFg,
-                    fontWeight = FontWeight.Bold
-                ),
-                start = index,
-                end = index + lowerQuery.length
-            )
-            index = lowerBody.indexOf(lowerQuery, index + lowerQuery.length)
         }
     }
 }

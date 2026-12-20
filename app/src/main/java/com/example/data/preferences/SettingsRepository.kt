@@ -17,10 +17,13 @@ import com.example.core.security.KeystoreCrypto
 import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
+import com.example.sms.ReplyWatch
+import com.example.sms.ReplyWatchCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 
 private val Context.appSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "ai_sms_settings"
@@ -59,13 +62,25 @@ data class AppSettings(
     val driveAccessToken: String = "",
     val driveRefreshToken: String = "",
     val driveCustomClientId: String = "",
-    val lastDriveBackupMs: Long = 0L
+    val lastDriveBackupMs: Long = 0L,
+    val quickReplyTemplates: List<String> = emptyList(),
+    val hasCustomQuickReplies: Boolean = false,
+    val autoCopyOtp: Boolean = true,
+    val blockedNotificationPackages: Set<String> = emptySet(),
+    val blockedNotificationKeywords: Set<String> = emptySet(),
+    val replyWatches: List<ReplyWatch> = emptyList(),
+    val replyWatchIntervalMinutes: Int = 5,
+    val replyWatchVibrate: Boolean = true,
+    val replyWatchChannelVersion: Int = 1
 ) {
     val isAiConfigured: Boolean
         get() = aiBaseUrl.isNotBlank() && aiModelName.isNotBlank() && aiApiKey.isNotBlank()
 
     val resolvedCalendarMode: CalendarMode
         get() = calendarPreference.resolve(language.resolveIsPersian())
+
+    fun resolvedQuickReplies(isPersian: Boolean): List<String> =
+        if (hasCustomQuickReplies) quickReplyTemplates else SettingsRepository.defaultQuickReplies(isPersian)
 }
 
 class SettingsRepository(private val context: Context) {
@@ -104,6 +119,15 @@ class SettingsRepository(private val context: Context) {
         val DRIVE_REFRESH_TOKEN_ENC = stringPreferencesKey("drive_refresh_token_enc")
         val DRIVE_CUSTOM_CLIENT_ID = stringPreferencesKey("drive_custom_client_id")
         val LAST_DRIVE_BACKUP_MS = longPreferencesKey("last_drive_backup_ms")
+        val QUICK_REPLY_TEMPLATES_JSON = stringPreferencesKey("quick_reply_templates_json")
+        val HAS_CUSTOM_QUICK_REPLIES = booleanPreferencesKey("has_custom_quick_replies")
+        val AUTO_COPY_OTP = booleanPreferencesKey("auto_copy_otp")
+        val BLOCKED_NOTIF_PACKAGES_JSON = stringPreferencesKey("blocked_notif_packages_json")
+        val BLOCKED_NOTIF_KEYWORDS_JSON = stringPreferencesKey("blocked_notif_keywords_json")
+        val REPLY_WATCHES_JSON = stringPreferencesKey("reply_watches_json")
+        val REPLY_WATCH_INTERVAL_MINUTES = intPreferencesKey("reply_watch_interval_minutes")
+        val REPLY_WATCH_VIBRATE = booleanPreferencesKey("reply_watch_vibrate")
+        val REPLY_WATCH_CHANNEL_VERSION = intPreferencesKey("reply_watch_channel_version")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appSettingsDataStore.data.map { prefs ->
@@ -165,7 +189,16 @@ class SettingsRepository(private val context: Context) {
             driveAccessToken = decryptedDriveToken,
             driveRefreshToken = decryptedDriveRefresh,
             driveCustomClientId = prefs[Keys.DRIVE_CUSTOM_CLIENT_ID].orEmpty(),
-            lastDriveBackupMs = prefs[Keys.LAST_DRIVE_BACKUP_MS] ?: 0L
+            lastDriveBackupMs = prefs[Keys.LAST_DRIVE_BACKUP_MS] ?: 0L,
+            quickReplyTemplates = decodeQuickReplies(prefs[Keys.QUICK_REPLY_TEMPLATES_JSON].orEmpty()),
+            hasCustomQuickReplies = prefs[Keys.HAS_CUSTOM_QUICK_REPLIES] ?: false,
+            autoCopyOtp = prefs[Keys.AUTO_COPY_OTP] ?: true,
+            blockedNotificationPackages = decodeQuickReplies(prefs[Keys.BLOCKED_NOTIF_PACKAGES_JSON].orEmpty()).toSet(),
+            blockedNotificationKeywords = decodeQuickReplies(prefs[Keys.BLOCKED_NOTIF_KEYWORDS_JSON].orEmpty()).toSet(),
+            replyWatches = ReplyWatchCodec.decode(prefs[Keys.REPLY_WATCHES_JSON].orEmpty()),
+            replyWatchIntervalMinutes = (prefs[Keys.REPLY_WATCH_INTERVAL_MINUTES] ?: 5).coerceIn(1, 1440),
+            replyWatchVibrate = prefs[Keys.REPLY_WATCH_VIBRATE] ?: true,
+            replyWatchChannelVersion = (prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] ?: 1).coerceAtLeast(1)
         )
     }
 
@@ -271,6 +304,65 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun saveQuickReplyTemplates(templates: List<String>) {
+        val cleaned = templates.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val json = JSONArray().apply { cleaned.forEach { put(it) } }.toString()
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.QUICK_REPLY_TEMPLATES_JSON] = json
+            prefs[Keys.HAS_CUSTOM_QUICK_REPLIES] = true
+        }
+    }
+
+    suspend fun resetQuickReplyTemplates() {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs.remove(Keys.QUICK_REPLY_TEMPLATES_JSON)
+            prefs.remove(Keys.HAS_CUSTOM_QUICK_REPLIES)
+        }
+    }
+
+    suspend fun setAutoCopyOtp(enabled: Boolean) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_COPY_OTP] = enabled
+        }
+    }
+
+    suspend fun saveBlockedNotificationPackages(packages: Set<String>) {
+        val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        val json = JSONArray().apply { cleaned.forEach { put(it) } }.toString()
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.BLOCKED_NOTIF_PACKAGES_JSON] = json
+        }
+    }
+
+    suspend fun saveBlockedNotificationKeywords(keywords: Set<String>) {
+        val cleaned = keywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        val json = JSONArray().apply { cleaned.forEach { put(it) } }.toString()
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.BLOCKED_NOTIF_KEYWORDS_JSON] = json
+        }
+    }
+
+    suspend fun saveReplyWatches(watches: List<ReplyWatch>) {
+        val encoded = ReplyWatchCodec.encode(watches)
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.REPLY_WATCHES_JSON] = encoded
+        }
+    }
+
+    suspend fun setReplyWatchIntervalMinutes(minutes: Int) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.REPLY_WATCH_INTERVAL_MINUTES] = minutes.coerceIn(1, 1440)
+        }
+    }
+
+    suspend fun setReplyWatchVibrate(enabled: Boolean) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.REPLY_WATCH_VIBRATE] = enabled
+            val curVer = (prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] ?: 1).coerceAtLeast(1)
+            prefs[Keys.REPLY_WATCH_CHANNEL_VERSION] = curVer + 1
+        }
+    }
+
     suspend fun saveAiConfig(
         provider: AiProviderType,
         baseUrl: String,
@@ -346,6 +438,37 @@ class SettingsRepository(private val context: Context) {
             AiProviderType.OPENAI_COMPATIBLE -> "gpt-4o-mini"
             AiProviderType.GEMINI_REST -> "gemini-2.5-flash"
             AiProviderType.CUSTOM -> ""
+        }
+
+        fun defaultQuickReplies(isPersian: Boolean): List<String> = if (isPersian) {
+            listOf(
+                "در راهم، الان می‌رسم",
+                "کمی دیگه تماس می‌گیرم",
+                "دریافت شد، ممنون",
+                "الان جلسه هستم، بعداً پیام می‌دم",
+                "تایید شد"
+            )
+        } else {
+            listOf(
+                "On my way!",
+                "I'll call you back soon.",
+                "Got it, thanks!",
+                "In a meeting, text you later.",
+                "Confirmed."
+            )
+        }
+
+        internal fun decodeQuickReplies(rawJson: String): List<String> {
+            if (rawJson.isBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(rawJson)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i).trim()
+                        if (item.isNotEmpty()) add(item)
+                    }
+                }
+            }.getOrDefault(emptyList())
         }
     }
 }

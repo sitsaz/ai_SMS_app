@@ -23,5 +23,11 @@ class NotificationRepository(private val notificationDao: NotificationDao) {
 
     suspend fun markAllRead() = notificationDao.markAllNotificationsRead()
 
+    suspend fun purgeExcludedPackages(packages: Set<String>) {
+        if (packages.isNotEmpty()) {
+            notificationDao.deleteByPackageNames(packages.toList())
+        }
+    }
+
     suspend fun clearAll() = notificationDao.clearAll()
 }

@@ -203,6 +203,64 @@ object AndroidCompat {
         }.getOrNull() ?: if (isPersian) "آهنگ انتخاب‌شده" else "Custom Tone"
     }
 
+    const val WAITING_REPLY_CHANNEL_ID = "waiting_for_reply_urgent_channel"
+
+    fun waitingReplyChannelId(version: Int): String {
+        val safeVer = version.coerceAtLeast(1)
+        return if (safeVer == 1) WAITING_REPLY_CHANNEL_ID else "${WAITING_REPLY_CHANNEL_ID}_v$safeVer"
+    }
+
+    fun ensureWaitingReplyChannel(
+        context: Context,
+        title: String,
+        channelVersion: Int = 1,
+        ringtoneUriString: String = "",
+        vibrate: Boolean = true
+    ): String {
+        val channelId = waitingReplyChannelId(channelVersion)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return channelId
+            if (channelVersion > 1) {
+                runCatching { manager.deleteNotificationChannel(WAITING_REPLY_CHANNEL_ID) }
+                for (oldV in 2 until channelVersion) {
+                    runCatching { manager.deleteNotificationChannel("${WAITING_REPLY_CHANNEL_ID}_v$oldV") }
+                }
+            }
+            val existing = manager.getNotificationChannel(channelId)
+            if (existing == null) {
+                val channel = NotificationChannel(
+                    channelId,
+                    title,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    enableLights(true)
+                    enableVibration(vibrate)
+                    if (vibrate) {
+                        vibrationPattern = longArrayOf(0L, 500L, 250L, 500L, 250L, 800L)
+                    }
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    val soundUri = when {
+                        ringtoneUriString == RINGTONE_SILENT_VALUE -> null
+                        ringtoneUriString.isNotBlank() -> runCatching { Uri.parse(ringtoneUriString) }.getOrNull()
+                        else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    }
+                    if (soundUri != null) {
+                        val attrs = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                        setSound(soundUri, attrs)
+                    } else {
+                        setSound(null, null)
+                    }
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
+        return channelId
+    }
+
     const val RINGTONE_SILENT_VALUE = "__silent__"
 
     fun pendingIntentImmutableFlags(): Int {

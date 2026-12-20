@@ -22,6 +22,7 @@ import com.example.data.local.SearchSourceFilter
 import com.example.data.archive.ConversationExportFormat
 import com.example.data.archive.ConversationExportFormatter
 import com.example.data.search.SearchResultItem
+import com.example.notifications.NotificationCategory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +45,9 @@ data class LocalSearchFilterState(
     val sourceFilter: SearchSourceFilter = SearchSourceFilter.ALL,
     val directionFilter: SearchDirectionFilter = SearchDirectionFilter.ALL,
     val startMs: Long = 0L,
-    val endMs: Long = 0L
+    val endMs: Long = 0L,
+    val categoryFilter: NotificationCategory? = null,
+    val senderFilter: String = ""
 )
 
 data class AiScopeDraft(
@@ -85,6 +88,9 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
     private val _filterState = MutableStateFlow(LocalSearchFilterState())
     val filterState: StateFlow<LocalSearchFilterState> = _filterState.asStateFlow()
 
+    val availableSenders: StateFlow<List<String>> = searchRepo.observeAvailableSenders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val localResults: StateFlow<List<SearchResultItem>> = _filterState
         .flatMapLatest { f ->
             searchRepo.searchUnified(
@@ -93,7 +99,9 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
                 directionFilter = f.directionFilter,
                 sortOrder = f.sortOrder,
                 startMs = f.startMs,
-                endMs = f.endMs
+                endMs = f.endMs,
+                categoryFilter = f.categoryFilter,
+                senderFilter = f.senderFilter
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -137,6 +145,12 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _isAiSending = MutableStateFlow(false)
     val isAiSending: StateFlow<Boolean> = _isAiSending.asStateFlow()
+
+    private val _isSummarizing = MutableStateFlow(false)
+    val isSummarizing: StateFlow<Boolean> = _isSummarizing.asStateFlow()
+
+    private val _topicSummaryDialogText = MutableStateFlow<String?>(null)
+    val topicSummaryDialogText: StateFlow<String?> = _topicSummaryDialogText.asStateFlow()
 
     // Pre-send archive time range sheet state
     private val _showScopeSheet = MutableStateFlow(false)
@@ -240,6 +254,42 @@ class SearchAndAiViewModel(application: Application) : AndroidViewModel(applicat
 
     fun clearLocalDateRange() {
         _filterState.value = _filterState.value.copy(startMs = 0L, endMs = 0L)
+    }
+
+    fun updateCategoryFilter(category: NotificationCategory?) {
+        _filterState.value = _filterState.value.copy(categoryFilter = category)
+    }
+
+    fun updateSenderFilter(sender: String) {
+        _filterState.value = _filterState.value.copy(senderFilter = sender)
+    }
+
+    fun summarizeActiveTopic(isPersian: Boolean) {
+        val topicId = _activeTopicId.value ?: return
+        if (_isSummarizing.value) return
+        viewModelScope.launch {
+            _isSummarizing.value = true
+            try {
+                val settings = settingsRepo.getCurrentSettings()
+                val topic = chatArchiveRepo.getTopicById(topicId)
+                val msgs = chatArchiveRepo.getMessagesForTopicOnce(topicId)
+                val res = aiClient.summarizeConversation(
+                    settings = settings,
+                    topicTitle = topic?.title.orEmpty(),
+                    messages = msgs,
+                    isPersian = isPersian
+                )
+                _topicSummaryDialogText.value = res.getOrElse { err ->
+                    err.localizedMessage ?: err.message ?: "Failed to summarize conversation"
+                }
+            } finally {
+                _isSummarizing.value = false
+            }
+        }
+    }
+
+    fun dismissTopicSummary() {
+        _topicSummaryDialogText.value = null
     }
 
     fun saveCurrentSearchNow(markSavedFeedback: Boolean = true) {

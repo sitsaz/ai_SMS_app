@@ -40,10 +40,14 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -80,6 +84,7 @@ import com.example.core.localization.LocalCalendarMode
 import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.data.ai.XmlArchiveBuildResult
+import com.example.data.ai.XmlArchiveBuilder
 import com.example.data.archive.ConversationExportFormat
 import com.example.data.local.AiChatContextSource
 import com.example.data.local.ArchiveRangePreset
@@ -109,6 +114,8 @@ fun AIChatScreen(
     archivedSessions: List<AiChatArchiveSummary> = emptyList(),
     activeTopicId: Long? = null,
     isSending: Boolean,
+    isSummarizing: Boolean = false,
+    summaryDialogText: String? = null,
     xmlPreview: XmlArchiveBuildResult?,
     onSelectSource: (AiChatContextSource) -> Unit,
     onSelectThread: (Long) -> Unit,
@@ -118,6 +125,8 @@ fun AIChatScreen(
     onNewChat: () -> Unit,
     onLoadArchivedSession: (Long) -> Unit = {},
     onDeleteArchivedSession: (Long) -> Unit = {},
+    onSummarizeTopic: () -> Unit = {},
+    onDismissSummaryDialog: () -> Unit = {},
     onPreviewCurrentXml: (String) -> Unit,
     onShowStoredXml: (String, String) -> Unit,
     onDismissXmlPreview: () -> Unit,
@@ -170,6 +179,19 @@ fun AIChatScreen(
                     }
                 },
                 actions = {
+                    if (activeTopicId != null && messages.isNotEmpty() && isAiConfigured) {
+                        IconButton(
+                            onClick = onSummarizeTopic,
+                            enabled = !isSummarizing && !isSending,
+                            modifier = Modifier.testTag("ai_summarize_button")
+                        ) {
+                            if (isSummarizing) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Summarize, contentDescription = strings.aiSummarizeButton)
+                            }
+                        }
+                    }
                     if (activeTopicId != null && messages.isNotEmpty()) {
                         Box {
                             IconButton(
@@ -676,9 +698,15 @@ fun AIChatScreen(
                                                     modifier = Modifier.padding(horizontal = 6.dp)
                                                 )
                                             }
+                                            val msgIndex = messages.indexOf(item)
+                                            val derivedHighlight = remember(messages, msgIndex) {
+                                                val prevUser = messages.take(msgIndex.coerceAtLeast(0))
+                                                    .lastOrNull { it.entity.role == "USER" }?.entity?.text.orEmpty()
+                                                XmlArchiveBuilder.extractSearchKeywords(prevUser).joinToString(" ")
+                                            }
                                             SearchResultCard(
                                                 item = matched,
-                                                highlightQuery = "",
+                                                highlightQuery = derivedHighlight,
                                                 isPersian = isPersian,
                                                 calendarMode = calendarMode,
                                                 strings = strings,
@@ -822,6 +850,42 @@ fun AIChatScreen(
             onConfirm = { s, e ->
                 showCustomDateDialog = false
                 onSelectRangePreset(ArchiveRangePreset.CUSTOM, s, e)
+            }
+        )
+    }
+
+    if (summaryDialogText != null) {
+        AlertDialog(
+            onDismissRequest = onDismissSummaryDialog,
+            title = { Text(strings.aiSummaryDialogTitle) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    MarkdownText(
+                        markdown = summaryDialogText,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        baseStyle = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { clipboard.setText(AnnotatedString(summaryDialogText)) },
+                    modifier = Modifier.testTag("aichat_summary_copy_button")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.copyToClipboard)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSummaryDialog) {
+                    Text(strings.cancel)
+                }
             }
         )
     }

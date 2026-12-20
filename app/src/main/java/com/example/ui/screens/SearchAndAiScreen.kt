@@ -40,6 +40,7 @@ import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SearchSortOrder
 import com.example.data.local.SearchSourceFilter
 import com.example.data.search.SearchResultItem
+import com.example.notifications.NotificationCategory
 import com.example.ui.viewmodel.AiChatDisplayMessage
 import com.example.ui.viewmodel.AiScopeDraft
 import com.example.ui.viewmodel.LocalSearchFilterState
@@ -49,6 +50,7 @@ import com.example.ui.viewmodel.LocalSearchFilterState
 fun SearchAndAiScreen(
     filterState: LocalSearchFilterState,
     localResults: List<SearchResultItem>,
+    availableSenders: List<String> = emptyList(),
     recentSearches: List<SearchHistoryEntity> = emptyList(),
     selectedArchivedSearch: Pair<SearchHistoryEntity, List<SearchResultItem>>? = null,
     searchSavedTick: Long = 0L,
@@ -58,6 +60,8 @@ fun SearchAndAiScreen(
     activeTopic: AiTopicEntity?,
     chatMessages: List<AiChatDisplayMessage>,
     isAiSending: Boolean,
+    isSummarizing: Boolean = false,
+    summaryDialogText: String? = null,
     showScopeSheet: Boolean,
     pendingQuestion: String?,
     scopeDraft: AiScopeDraft,
@@ -67,6 +71,8 @@ fun SearchAndAiScreen(
     onSortChange: (SearchSortOrder) -> Unit,
     onSourceChange: (SearchSourceFilter) -> Unit,
     onDirectionChange: (SearchDirectionFilter) -> Unit,
+    onCategoryChange: (NotificationCategory?) -> Unit = {},
+    onSenderChange: (String) -> Unit = {},
     onDateRangeChange: (Long, Long) -> Unit,
     onClearDateRange: () -> Unit,
     onSaveSearchNow: () -> Unit = {},
@@ -78,6 +84,8 @@ fun SearchAndAiScreen(
     onNewTopic: () -> Unit,
     onDeleteTopic: (Long) -> Unit,
     onAskQuestion: (String) -> Unit,
+    onSummarizeTopic: () -> Unit = {},
+    onDismissSummaryDialog: () -> Unit = {},
     onOpenScopeEditor: () -> Unit,
     onDismissScopeSheet: () -> Unit,
     onUpdateScopeDraft: ((AiScopeDraft) -> AiScopeDraft) -> Unit,
@@ -155,12 +163,15 @@ fun SearchAndAiScreen(
                 LocalSearchPane(
                     filterState = filterState,
                     results = localResults,
+                    availableSenders = availableSenders,
                     recentSearches = recentSearches,
                     searchSavedTick = searchSavedTick,
                     onQueryChange = onQueryChange,
                     onSortChange = onSortChange,
                     onSourceChange = onSourceChange,
                     onDirectionChange = onDirectionChange,
+                    onCategoryChange = onCategoryChange,
+                    onSenderChange = onSenderChange,
                     onDateRangeChange = onDateRangeChange,
                     onClearDateRange = onClearDateRange,
                     onSaveSearch = onSaveSearchNow,
@@ -175,6 +186,8 @@ fun SearchAndAiScreen(
                     activeTopic = activeTopic,
                     chatMessages = chatMessages,
                     isAiSending = isAiSending,
+                    isSummarizing = isSummarizing,
+                    summaryDialogText = summaryDialogText,
                     showScopeSheet = showScopeSheet,
                     pendingQuestion = pendingQuestion,
                     scopeDraft = scopeDraft,
@@ -184,6 +197,8 @@ fun SearchAndAiScreen(
                     onNewTopic = onNewTopic,
                     onDeleteTopic = onDeleteTopic,
                     onAskQuestion = onAskQuestion,
+                    onSummarizeTopic = onSummarizeTopic,
+                    onDismissSummaryDialog = onDismissSummaryDialog,
                     onOpenScopeEditor = onOpenScopeEditor,
                     onDismissScopeSheet = onDismissScopeSheet,
                     onUpdateScopeDraft = onUpdateScopeDraft,

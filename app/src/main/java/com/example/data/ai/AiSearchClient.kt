@@ -176,6 +176,61 @@ class AiSearchClient(
         }
     }
 
+    suspend fun summarizeConversation(
+        settings: AppSettings,
+        topicTitle: String,
+        messages: List<AiChatMessageEntity>,
+        isPersian: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(settings.isAiConfigured) {
+                if (isPersian) "تنظیمات API هوش مصنوعی کامل نیست." else "AI API settings are incomplete."
+            }
+            require(isValidHttpUrl(settings.aiBaseUrl)) {
+                if (isPersian) "آدرس Base URL باید با http:// یا https:// شروع شود." else "Base URL must start with http:// or https://"
+            }
+            val cleanMessages = messages.filter { !it.isError && it.text.isNotBlank() }
+            require(cleanMessages.isNotEmpty()) {
+                if (isPersian) "پیامی برای خلاصه‌سازی وجود ندارد." else "No messages to summarize."
+            }
+
+            val transcript = buildString {
+                for (msg in cleanMessages.takeLast(40)) {
+                    val speaker = if (msg.role == "USER") {
+                        if (isPersian) "کاربر" else "User"
+                    } else {
+                        if (isPersian) "دستیار هوش مصنوعی" else "Assistant"
+                    }
+                    append(speaker).append(": ").append(msg.text.take(1500)).append("\n\n")
+                }
+            }.trim()
+
+            val systemPrompt = if (isPersian) {
+                "تو یک دستیار خلاصه‌ساز حرفه‌ای هستی. فقط یک خلاصه شفاف، موجز و ساختاریافته به زبان فارسی با فرمت Markdown (تیتر کوتاه، بولت‌پوینت نکات کلیدی، و اقدام‌های بعدی یا تصمیم‌ها در صورت وجود) ارائه بده. هیچ تگ XML برنگردان."
+            } else {
+                "You are a concise summarization assistant. Return a clear, structured Markdown summary with a short heading, key bullet points, and decisions/next steps if present. Do not return any XML tags."
+            }
+
+            val userPrompt = buildString {
+                if (topicTitle.isNotBlank()) {
+                    append(if (isPersian) "عنوان گفتگو: " else "Topic: ").append(topicTitle).append("\n\n")
+                }
+                append(if (isPersian) "متن گفتگو جهت خلاصه‌سازی:\n" else "Conversation history to summarize:\n")
+                append(transcript)
+            }
+
+            val raw = executeRawUserPrompt(
+                settings = settings,
+                systemPrompt = systemPrompt,
+                priorHistory = emptyList(),
+                rawUserContent = userPrompt
+            )
+            AiXmlResponseParser.stripLeakedXmlTags(raw).ifBlank { raw.trim() }
+        }.onFailure { err ->
+            Log.e("AiSearchClient", "AI summarize failed: ${err.message}")
+        }
+    }
+
     private suspend fun executeWithUploadedXmlFile(
         settings: AppSettings,
         systemPrompt: String,

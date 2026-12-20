@@ -35,10 +35,16 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Summarize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -75,6 +81,7 @@ import com.example.core.localization.LocalCalendarMode
 import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.data.ai.XmlArchiveBuildResult
+import com.example.data.ai.XmlArchiveBuilder
 import com.example.data.local.AiContextMode
 import com.example.data.local.AiTopicEntity
 import com.example.data.local.ArchiveRangePreset
@@ -94,6 +101,8 @@ fun AiTopicsChatPane(
     activeTopic: AiTopicEntity?,
     chatMessages: List<AiChatDisplayMessage>,
     isAiSending: Boolean,
+    isSummarizing: Boolean = false,
+    summaryDialogText: String? = null,
     showScopeSheet: Boolean,
     pendingQuestion: String?,
     scopeDraft: AiScopeDraft,
@@ -103,6 +112,8 @@ fun AiTopicsChatPane(
     onNewTopic: () -> Unit,
     onDeleteTopic: (Long) -> Unit,
     onAskQuestion: (String) -> Unit,
+    onSummarizeTopic: () -> Unit = {},
+    onDismissSummaryDialog: () -> Unit = {},
     onOpenScopeEditor: () -> Unit,
     onDismissScopeSheet: () -> Unit,
     onUpdateScopeDraft: ((AiScopeDraft) -> AiScopeDraft) -> Unit,
@@ -201,17 +212,42 @@ fun AiTopicsChatPane(
                         overflow = TextOverflow.Ellipsis
                     )
                 },
-                modifier = Modifier.testTag("ai_scope_chip")
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .testTag("ai_scope_chip")
             )
-            Text(
-                text = if (activeTopic != null) {
-                    DateFormatter.formatSmsTimestamp(activeTopic.updatedAt, calendarMode, usePersianDigits = isPersian)
-                } else {
-                    strings.newTopic
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (activeTopicId != null && chatMessages.isNotEmpty() && isAiConfigured) {
+                Spacer(Modifier.width(8.dp))
+                AssistChip(
+                    onClick = onSummarizeTopic,
+                    enabled = !isSummarizing && !isAiSending,
+                    leadingIcon = {
+                        if (isSummarizing) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Summarize, contentDescription = strings.aiSummarizeButton, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = if (isSummarizing) strings.aiSummarizing else strings.aiSummarizeButton,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier.testTag("ai_topics_summarize_button")
+                )
+            } else {
+                Text(
+                    text = if (activeTopic != null) {
+                        DateFormatter.formatSmsTimestamp(activeTopic.updatedAt, calendarMode, usePersianDigits = isPersian)
+                    } else {
+                        strings.newTopic
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         if (!isAiConfigured) {
@@ -469,9 +505,15 @@ fun AiTopicsChatPane(
                                                 modifier = Modifier.padding(horizontal = 6.dp)
                                             )
                                         }
+                                        val msgIndex = chatMessages.indexOf(item)
+                                        val derivedHighlight = remember(chatMessages, msgIndex) {
+                                            val prevUser = chatMessages.take(msgIndex.coerceAtLeast(0))
+                                                .lastOrNull { it.entity.role == "USER" }?.entity?.text.orEmpty()
+                                            XmlArchiveBuilder.extractSearchKeywords(prevUser).joinToString(" ")
+                                        }
                                         SearchResultCard(
                                             item = matched,
-                                            highlightQuery = "",
+                                            highlightQuery = derivedHighlight,
                                             isPersian = isPersian,
                                             strings = strings,
                                             onClick = { onMatchedItemClick(matched) }
@@ -595,6 +637,42 @@ fun AiTopicsChatPane(
             isPersian = isPersian,
             strings = strings,
             onDismiss = onDismissXmlPreview
+        )
+    }
+
+    if (summaryDialogText != null) {
+        AlertDialog(
+            onDismissRequest = onDismissSummaryDialog,
+            title = { Text(strings.aiSummaryDialogTitle) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    MarkdownText(
+                        markdown = summaryDialogText,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        baseStyle = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { clipboard.setText(AnnotatedString(summaryDialogText)) },
+                    modifier = Modifier.testTag("ai_summary_copy_button")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.copyToClipboard)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSummaryDialog) {
+                    Text(strings.cancel)
+                }
+            }
         )
     }
 }

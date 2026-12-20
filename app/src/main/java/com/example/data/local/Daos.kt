@@ -278,6 +278,9 @@ interface NotificationDao {
     @Query("UPDATE notification_items SET isRead = 1 WHERE isRead = 0")
     suspend fun markAllNotificationsRead()
 
+    @Query("DELETE FROM notification_items WHERE packageName IN (:packages)")
+    suspend fun deleteByPackageNames(packages: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(notifications: List<NotificationItem>)
 }

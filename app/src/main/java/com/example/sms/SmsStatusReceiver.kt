@@ -21,23 +21,47 @@ class SmsStatusReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val dao = SmsArchiveDatabase.getInstance(context).smsDao()
-                when (action) {
+                val db = SmsArchiveDatabase.getInstance(context)
+                val dao = db.smsDao()
+                val threadDao = db.smsThreadDao()
+                val current = dao.getById(localId)
+                val updatedStatus: String? = when (action) {
                     SmsSenderManager.ACTION_SMS_SENT -> {
                         val nextStatus = if (resultCode == Activity.RESULT_OK) {
                             DeliveryStatus.SENT
                         } else {
                             DeliveryStatus.FAILED
                         }
-                        val current = dao.getById(localId)
-                        if (current?.deliveryStatus != DeliveryStatus.DELIVERED.name) {
+                        if (current?.deliveryStatus != DeliveryStatus.DELIVERED.name &&
+                            current?.deliveryStatus != DeliveryStatus.READ.name
+                        ) {
                             dao.updateDeliveryStatus(localId, nextStatus.name)
+                            nextStatus.name
+                        } else {
+                            null
                         }
                     }
                     SmsSenderManager.ACTION_SMS_DELIVERED -> {
-                        if (resultCode == Activity.RESULT_OK) {
+                        if (resultCode == Activity.RESULT_OK &&
+                            current?.deliveryStatus != DeliveryStatus.READ.name
+                        ) {
                             dao.updateDeliveryStatus(localId, DeliveryStatus.DELIVERED.name)
+                            DeliveryStatus.DELIVERED.name
+                        } else {
+                            null
                         }
+                    }
+                    else -> null
+                }
+                if (updatedStatus != null && current != null) {
+                    val thread = threadDao.getThreadById(current.threadId)
+                    if (thread != null && thread.isLastOutgoing && current.timestamp >= thread.lastMessageTimestamp) {
+                        threadDao.upsertThread(
+                            thread.copy(
+                                lastDeliveryStatus = updatedStatus,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
                     }
                 }
             } finally {

@@ -7,12 +7,14 @@ import com.example.data.ai.XmlArchiveBuilder
 import com.example.data.archive.ChatArchiveRepository
 import com.example.data.drive.BackupManager
 import com.example.data.drive.GoogleDriveBackupManager
+import com.example.data.drive.LocalJsonBackupManager
 import com.example.data.local.SmsArchiveDatabase
 import com.example.data.preferences.SettingsRepository
 import com.example.data.search.ArchiveSearchRepository
 import com.example.data.sms.ContactsRepository
 import com.example.data.sms.SmsRepository
 import com.example.notifications.NotificationRepository
+import com.example.sms.ReplyWatchManager
 import com.example.sms.SmsProviderObserver
 import com.example.sms.SmsSenderManager
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,13 @@ class AppContainer(application: Application) {
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(application) }
     val contactsRepository: ContactsRepository by lazy { ContactsRepository(application) }
     val smsSenderManager: SmsSenderManager by lazy { SmsSenderManager(application) }
+    val replyWatchManager: ReplyWatchManager by lazy {
+        ReplyWatchManager(
+            context = application,
+            smsDao = database.smsDao(),
+            settingsRepository = settingsRepository
+        )
+    }
     val smsRepository: SmsRepository by lazy {
         SmsRepository(
             context = application,
@@ -32,7 +41,8 @@ class AppContainer(application: Application) {
             smsThreadDao = database.smsThreadDao(),
             contactsRepository = contactsRepository,
             senderManager = smsSenderManager,
-            settingsRepository = settingsRepository
+            settingsRepository = settingsRepository,
+            replyWatchManager = replyWatchManager
         )
     }
     val smsProviderObserver: SmsProviderObserver by lazy {
@@ -70,6 +80,12 @@ class AppContainer(application: Application) {
             settingsRepository = settingsRepository
         )
     }
+    val localJsonBackupManager: LocalJsonBackupManager by lazy {
+        LocalJsonBackupManager(
+            context = application,
+            backupManager = backupManager
+        )
+    }
 }
 
 class AiSmsApplication : Application() {
@@ -84,6 +100,7 @@ class AiSmsApplication : Application() {
         container.smsProviderObserver.registerIfPermitted()
         appScope.launch {
             runCatching { container.backupManager.ensureScheduleMatchesSettings() }
+            runCatching { container.replyWatchManager.checkPendingWatchesAndRealert() }
         }
     }
 }

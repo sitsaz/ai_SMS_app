@@ -49,6 +49,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SettingsApplications
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -60,6 +64,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -95,6 +100,7 @@ import com.example.core.localization.LocalCalendarMode
 import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.data.ai.AiSearchClient
+import com.example.data.drive.LocalBackupFileInfo
 import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
@@ -114,6 +120,7 @@ fun SettingsScreen(
     testState: ConnectionTestState,
     modelsState: ModelsFetchState,
     driveState: DriveBackupUiState,
+    localBackups: List<LocalBackupFileInfo> = emptyList(),
     apkPackageName: String,
     apkSha1Fingerprint: String,
     onLanguageChange: (AppLanguage) -> Unit,
@@ -124,6 +131,15 @@ fun SettingsScreen(
     onSmsNotificationsChange: (Boolean) -> Unit,
     onNotificationPreviewChange: (Boolean) -> Unit,
     onNotificationVibrateChange: (Boolean) -> Unit,
+    onAutoCopyOtpChange: (Boolean) -> Unit = {},
+    onAddBlockedPackage: (String) -> Unit = {},
+    onRemoveBlockedPackage: (String) -> Unit = {},
+    onAddBlockedKeyword: (String) -> Unit = {},
+    onRemoveBlockedKeyword: (String) -> Unit = {},
+    onReplyWatchIntervalChange: (Int) -> Unit = {},
+    onReplyWatchVibrateChange: (Boolean) -> Unit = {},
+    onStopReplyWatch: (Long, String) -> Unit = { _, _ -> },
+    onTestReplyWatchAlert: () -> Unit = {},
     onPickSmsRingtone: () -> Unit,
     onOpenSmsChannelSettings: () -> Unit,
     onRequestDefaultSms: () -> Unit,
@@ -147,7 +163,10 @@ fun SettingsScreen(
     onRestoreFromGoogleDrive: (String) -> Unit,
     onDeleteDriveBackup: (String) -> Unit,
     onExportLocalBackup: () -> Unit,
-    onImportLocalBackup: () -> Unit
+    onImportLocalBackup: () -> Unit,
+    onCreateLocalJsonBackup: () -> Unit = {},
+    onRestoreLocalJsonBackup: (String) -> Unit = {},
+    onDeleteLocalJsonBackup: (String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -170,6 +189,11 @@ fun SettingsScreen(
     var manualPkceCodeInput by remember { mutableStateOf("") }
     var manualAccessTokenInput by remember { mutableStateOf("") }
     var diagCopiedMessage by remember { mutableStateOf(false) }
+    var blockedPkgInput by remember { mutableStateOf("") }
+    var blockedKeywordInput by remember { mutableStateOf("") }
+    var replyIntervalInput by remember(settings.replyWatchIntervalMinutes) {
+        mutableStateOf(settings.replyWatchIntervalMinutes.toString())
+    }
 
     LaunchedEffect(
         settings.aiProviderType,
@@ -478,6 +502,31 @@ fun SettingsScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.autoCopyOtpToggle, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            strings.autoCopyOtpSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.autoCopyOtp,
+                        onCheckedChange = onAutoCopyOtpChange,
+                        modifier = Modifier.testTag("auto_copy_otp_switch")
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
 
                 OutlinedButton(
                     onClick = onOpenSmsChannelSettings,
@@ -492,6 +541,315 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(strings.openSystemChannelSettings)
+                }
+            }
+
+            // 3a. Waiting for Reply Settings
+            SettingsSectionCard(
+                icon = Icons.Default.NotificationsActive,
+                title = strings.waitForReplyTitle
+            ) {
+                Text(
+                    text = strings.waitForReplySettingsSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = "${strings.waitForReplyIntervalLabel}: ${DateUtils.formatNumber(settings.replyWatchIntervalMinutes, isPersian)} ${strings.waitForReplyMinutesUnit}",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.height(6.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(1, 2, 5, 10, 15, 30, 60).forEach { preset ->
+                        FilterChip(
+                            selected = settings.replyWatchIntervalMinutes == preset,
+                            onClick = {
+                                replyIntervalInput = preset.toString()
+                                onReplyWatchIntervalChange(preset)
+                            },
+                            label = {
+                                Text("${DateUtils.formatNumber(preset, isPersian)} ${strings.waitForReplyMinutesUnit}")
+                            },
+                            modifier = Modifier.testTag("wait_reply_interval_chip_$preset")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            val next = (settings.replyWatchIntervalMinutes - 1).coerceAtLeast(1)
+                            replyIntervalInput = next.toString()
+                            onReplyWatchIntervalChange(next)
+                        },
+                        enabled = settings.replyWatchIntervalMinutes > 1,
+                        modifier = Modifier.testTag("wait_reply_interval_dec")
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "-")
+                    }
+                    OutlinedTextField(
+                        value = replyIntervalInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(4)
+                            replyIntervalInput = digits
+                            digits.toIntOrNull()?.takeIf { it in 1..1440 }?.let { valid ->
+                                onReplyWatchIntervalChange(valid)
+                            }
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(strings.waitForReplyMinutesUnit) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("wait_reply_interval_input")
+                    )
+                    IconButton(
+                        onClick = {
+                            val next = (settings.replyWatchIntervalMinutes + 1).coerceAtMost(1440)
+                            replyIntervalInput = next.toString()
+                            onReplyWatchIntervalChange(next)
+                        },
+                        modifier = Modifier.testTag("wait_reply_interval_inc")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "+")
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.waitForReplyVibrateToggle,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.replyWatchVibrate,
+                        onCheckedChange = onReplyWatchVibrateChange,
+                        modifier = Modifier.testTag("wait_reply_vibrate_switch")
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onTestReplyWatchAlert,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_wait_reply_notif_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.waitForReplyTestAlertButton)
+                }
+
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                Spacer(Modifier.height(10.dp))
+
+                Text(strings.waitForReplyActiveListTitle, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                if (settings.replyWatches.isEmpty()) {
+                    Text(
+                        text = strings.waitForReplyNoActive,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        settings.replyWatches.forEach { watch ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (watch.hasReceivedReply) {
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("wait_reply_watch_row_${watch.threadId}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = watch.displayName.ifBlank { watch.address },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (watch.hasReceivedReply) {
+                                                "${strings.waitForReplyReceivedBadge} (#${DateUtils.formatNumber(watch.alertCount, isPersian)})"
+                                            } else {
+                                                strings.waitForReplyActiveBadge
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (watch.hasReceivedReply) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            }
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onStopReplyWatch(watch.threadId, watch.address) },
+                                        modifier = Modifier.testTag("wait_reply_stop_row_${watch.threadId}")
+                                    ) {
+                                        Text(strings.waitForReplyStop)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3b. Notification Block-List
+            SettingsSectionCard(
+                icon = Icons.Default.Block,
+                title = strings.notifBlockListTitle
+            ) {
+                Text(
+                    text = strings.notifBlockListSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+
+                Text(strings.blockedAppsLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = blockedPkgInput,
+                        onValueChange = { blockedPkgInput = it },
+                        placeholder = { Text(strings.addBlockedAppHint) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("blocked_app_input")
+                    )
+                    Button(
+                        onClick = {
+                            onAddBlockedPackage(blockedPkgInput)
+                            blockedPkgInput = ""
+                        },
+                        enabled = blockedPkgInput.isNotBlank(),
+                        modifier = Modifier.testTag("add_blocked_app_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.addButton)
+                    }
+                }
+                if (settings.blockedNotificationPackages.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        settings.blockedNotificationPackages.sorted().forEach { pkg ->
+                            InputChip(
+                                selected = false,
+                                onClick = { onRemoveBlockedPackage(pkg) },
+                                label = { Text(pkg, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = strings.deleteAction,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                Spacer(Modifier.height(12.dp))
+
+                Text(strings.blockedKeywordsLabel, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = blockedKeywordInput,
+                        onValueChange = { blockedKeywordInput = it },
+                        placeholder = { Text(strings.addBlockedKeywordHint) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("blocked_keyword_input")
+                    )
+                    Button(
+                        onClick = {
+                            onAddBlockedKeyword(blockedKeywordInput)
+                            blockedKeywordInput = ""
+                        },
+                        enabled = blockedKeywordInput.isNotBlank(),
+                        modifier = Modifier.testTag("add_blocked_keyword_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.addButton)
+                    }
+                }
+                if (settings.blockedNotificationKeywords.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        settings.blockedNotificationKeywords.sorted().forEach { kw ->
+                            InputChip(
+                                selected = false,
+                                onClick = { onRemoveBlockedKeyword(kw) },
+                                label = { Text(kw, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = strings.deleteAction,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1408,6 +1766,92 @@ fun SettingsScreen(
                         Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(strings.importLocalBackup)
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                Spacer(Modifier.height(10.dp))
+
+                Text(strings.privateJsonBackupTitle, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = strings.privateJsonBackupSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onCreateLocalJsonBackup,
+                    enabled = !driveState.isBusy && (settings.backupIncludeSms || settings.backupIncludeNotifications),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create_local_json_backup_button")
+                ) {
+                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.createLocalJsonBackup)
+                }
+
+                Spacer(Modifier.height(8.dp))
+                if (localBackups.isEmpty()) {
+                    Text(
+                        text = strings.noLocalJsonBackups,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        localBackups.forEach { file ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = file.fileName,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sizeKb = String.format(java.util.Locale.US, "%.1f KB", file.sizeBytes / 1024.0)
+                                        val ts = DateFormatter.formatChatTimestamp(
+                                            file.lastModifiedMs,
+                                            calendarMode,
+                                            usePersianDigits = isPersian
+                                        )
+                                        Text(
+                                            text = "$ts • $sizeKb",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRestoreLocalJsonBackup(file.fileName) },
+                                        enabled = !driveState.isBusy,
+                                        modifier = Modifier.testTag("restore_local_backup_${file.fileName}")
+                                    ) {
+                                        Text(strings.restoreAction)
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteLocalJsonBackup(file.fileName) },
+                                        enabled = !driveState.isBusy
+                                    ) {
+                                        Icon(
+                                            Icons.Default.DeleteOutline,
+                                            contentDescription = strings.deleteAction,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

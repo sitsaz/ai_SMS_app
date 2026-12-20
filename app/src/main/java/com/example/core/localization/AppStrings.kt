@@ -296,6 +296,75 @@ interface AppStrings {
     val aiConstraintsAppliedNote: String
     val driveLoopbackPkceButton: String
     val driveLoopbackHint: String
+    val quickRepliesTitle: String
+    val manageQuickReplies: String
+    val addQuickReply: String
+    val quickReplyInputHint: String
+    val resetDefaults: String
+    val quickReplySentToast: String
+    val toggleQuickReplies: String
+    val openSourceApp: String
+    val refreshNotifications: String
+    val notificationOpenFailed: String
+    val destinationAppLabel: String
+    val copyAppId: String
+    val statusRead: String
+    val autoCopyOtpToggle: String
+    val autoCopyOtpSubtitle: String
+    val notifBlockListTitle: String
+    val notifBlockListSubtitle: String
+    val blockedAppsLabel: String
+    val blockedKeywordsLabel: String
+    val addBlockedAppHint: String
+    val addBlockedKeywordHint: String
+    val addButton: String
+    val notifViewList: String
+    val notifViewDashboard: String
+    val notifTrendsTitle: String
+    val notifTopSourcesTitle: String
+    val notifRange7Days: String
+    val notifRange30Days: String
+    val notifRangeAllTime: String
+    val categoryFinance: String
+    val categorySocial: String
+    val categoryMessaging: String
+    val categoryShopping: String
+    val categorySystem: String
+    val categoryOther: String
+    val categoryAll: String
+    val senderFilterLabel: String
+    val aiSummarizeButton: String
+    val aiSummarizing: String
+    val aiSummaryDialogTitle: String
+    val phoneNumbersLabel: String
+    val callNumber: String
+    val copyToClipboard: String
+    val privateJsonBackupTitle: String
+    val privateJsonBackupSubtitle: String
+    val createLocalJsonBackup: String
+    val noLocalJsonBackups: String
+    val restoreAction: String
+    val deleteAction: String
+    val swipeDeletedToast: String
+    val swipeMarkedReadToast: String
+    val notificationDetailTitle: String
+    val waitForReplyTitle: String
+    val waitForReplyEnable: String
+    val waitForReplyStop: String
+    val waitForReplyActiveBadge: String
+    val waitForReplyReceivedBadge: String
+    val waitForReplyBannerWaiting: String
+    val waitForReplyBannerReceived: String
+    val waitForReplyEnabledToast: String
+    val waitForReplyStoppedToast: String
+    val waitForReplySettingsSubtitle: String
+    val waitForReplyIntervalLabel: String
+    val waitForReplyMinutesUnit: String
+    val waitForReplyVibrateToggle: String
+    val waitForReplyTestAlertButton: String
+    val waitForReplyActiveListTitle: String
+    val waitForReplyNoActive: String
+    val waitForReplyTestSentToast: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -592,6 +661,75 @@ private object EnglishStrings : AppStrings {
     override val aiConstraintsAppliedNote = "Model constraints saved and dynamically enforced on future requests."
     override val driveLoopbackPkceButton = "Sign in via Browser (Loopback PKCE)"
     override val driveLoopbackHint = "No SHA-1 needed when using a Desktop OAuth Client ID (redirects automatically via 127.0.0.1)."
+    override val quickRepliesTitle = "Quick Replies"
+    override val manageQuickReplies = "Edit Templates"
+    override val addQuickReply = "Add Template"
+    override val quickReplyInputHint = "Write a quick-reply template..."
+    override val resetDefaults = "Reset Defaults"
+    override val quickReplySentToast = "Quick reply sent"
+    override val toggleQuickReplies = "Toggle quick replies"
+    override val openSourceApp = "Open App"
+    override val refreshNotifications = "Refresh Alerts"
+    override val notificationOpenFailed = "Could not open target app or link"
+    override val destinationAppLabel = "Target App"
+    override val copyAppId = "Copy App ID"
+    override val statusRead = "Read"
+    override val autoCopyOtpToggle = "Auto-copy verification codes (OTP)"
+    override val autoCopyOtpSubtitle = "Automatically copies numeric codes from incoming verification SMS to clipboard"
+    override val notifBlockListTitle = "Notification Block-List"
+    override val notifBlockListSubtitle = "Ignore notifications from selected apps or containing specific keywords"
+    override val blockedAppsLabel = "Blocked Apps / Packages"
+    override val blockedKeywordsLabel = "Blocked Keywords"
+    override val addBlockedAppHint = "Package name (e.g. com.example.app)"
+    override val addBlockedKeywordHint = "Keyword to ignore..."
+    override val addButton = "Add"
+    override val notifViewList = "Alerts"
+    override val notifViewDashboard = "Trends"
+    override val notifTrendsTitle = "Notification Volume by Category"
+    override val notifTopSourcesTitle = "Top Traffic Sources"
+    override val notifRange7Days = "7 Days"
+    override val notifRange30Days = "30 Days"
+    override val notifRangeAllTime = "All Time"
+    override val categoryFinance = "Finance"
+    override val categorySocial = "Social"
+    override val categoryMessaging = "Messaging"
+    override val categoryShopping = "Shopping"
+    override val categorySystem = "System"
+    override val categoryOther = "Other"
+    override val categoryAll = "All Categories"
+    override val senderFilterLabel = "Sender / App"
+    override val aiSummarizeButton = "AI Summarize"
+    override val aiSummarizing = "Summarizing..."
+    override val aiSummaryDialogTitle = "Conversation Summary"
+    override val phoneNumbersLabel = "Phone Numbers"
+    override val callNumber = "Call"
+    override val copyToClipboard = "Copy to Clipboard"
+    override val privateJsonBackupTitle = "Private Local JSON Backup"
+    override val privateJsonBackupSubtitle = "Save and restore unencrypted JSON backups inside the app's private documents folder"
+    override val createLocalJsonBackup = "Create Unencrypted JSON Backup"
+    override val noLocalJsonBackups = "No local JSON backups saved yet."
+    override val restoreAction = "Restore"
+    override val deleteAction = "Delete"
+    override val swipeDeletedToast = "Notification deleted"
+    override val swipeMarkedReadToast = "Marked as read"
+    override val notificationDetailTitle = "Notification Details"
+    override val waitForReplyTitle = "Waiting for Reply"
+    override val waitForReplyEnable = "Wait for reply"
+    override val waitForReplyStop = "Stop waiting"
+    override val waitForReplyActiveBadge = "Waiting"
+    override val waitForReplyReceivedBadge = "Unread reply!"
+    override val waitForReplyBannerWaiting = "Waiting for reply • Checks every"
+    override val waitForReplyBannerReceived = "Unread reply received! Re-alerting every"
+    override val waitForReplyEnabledToast = "Waiting for reply enabled"
+    override val waitForReplyStoppedToast = "Waiting for reply stopped"
+    override val waitForReplySettingsSubtitle = "Get a large urgent alert when a watched sender replies, and repeat every N minutes while unread"
+    override val waitForReplyIntervalLabel = "Check & repeat interval"
+    override val waitForReplyMinutesUnit = "min"
+    override val waitForReplyVibrateToggle = "Strong vibration for reply alerts"
+    override val waitForReplyTestAlertButton = "Test Urgent Alert"
+    override val waitForReplyActiveListTitle = "Active watched senders"
+    override val waitForReplyNoActive = "No active Waiting for Reply watches. Enable it inside any SMS thread."
+    override val waitForReplyTestSentToast = "Urgent test alert sent"
 }
 
 private object PersianStrings : AppStrings {
@@ -888,6 +1026,75 @@ private object PersianStrings : AppStrings {
     override val aiConstraintsAppliedNote = "محدودیت‌های مدل در حافظه ذخیره و در درخواست‌های بعدی اعمال می‌شوند."
     override val driveLoopbackPkceButton = "ورود با مرورگر (Loopback PKCE خودکار)"
     override val driveLoopbackHint = "با Desktop OAuth Client ID نیازی به ثبت SHA-1 نیست و کد ورود به صورت خودکار دریافت می‌شود."
+    override val quickRepliesTitle = "پاسخ سریع"
+    override val manageQuickReplies = "ویرایش قالب‌ها"
+    override val addQuickReply = "افزودن قالب"
+    override val quickReplyInputHint = "متن قالب پاسخ سریع را بنویسید..."
+    override val resetDefaults = "بازگردانی پیش‌فرض"
+    override val quickReplySentToast = "پاسخ سریع ارسال شد"
+    override val toggleQuickReplies = "نمایش/مخفی کردن پاسخ سریع"
+    override val openSourceApp = "باز کردن برنامه"
+    override val refreshNotifications = "به‌روزرسانی اعلان‌ها"
+    override val notificationOpenFailed = "باز کردن برنامه یا لینک مقصد انجام نشد"
+    override val destinationAppLabel = "برنامه مقصد"
+    override val copyAppId = "کپی شناسه برنامه"
+    override val statusRead = "خوانده‌شده"
+    override val autoCopyOtpToggle = "کپی خودکار کد تایید پیامک (OTP)"
+    override val autoCopyOtpSubtitle = "کد عددی موجود در پیامک‌های تایید و رمز پویا را خودکار در کلیپبورد کپی می‌کند"
+    override val notifBlockListTitle = "لیست مسدودسازی اعلان‌ها"
+    override val notifBlockListSubtitle = "نادیده گرفتن اعلان‌های برنامه‌ها یا کلیدواژه‌های انتخاب‌شده در آرشیو"
+    override val blockedAppsLabel = "برنامه‌ها / پکیج‌های مسدودشده"
+    override val blockedKeywordsLabel = "کلیدواژه‌های مسدودشده"
+    override val addBlockedAppHint = "نام پکیج (مثلاً com.example.app)"
+    override val addBlockedKeywordHint = "کلیدواژه برای نادیده گرفتن..."
+    override val addButton = "افزودن"
+    override val notifViewList = "اعلان‌ها"
+    override val notifViewDashboard = "آمار و روند"
+    override val notifTrendsTitle = "حجم اعلان‌ها بر اساس دسته‌بندی"
+    override val notifTopSourcesTitle = "پرترافیک‌ترین منابع اعلان"
+    override val notifRange7Days = "۷ روز"
+    override val notifRange30Days = "۳۰ روز"
+    override val notifRangeAllTime = "همه زمان‌ها"
+    override val categoryFinance = "مالی"
+    override val categorySocial = "اجتماعی"
+    override val categoryMessaging = "پیام‌رسان"
+    override val categoryShopping = "خرید"
+    override val categorySystem = "سیستم"
+    override val categoryOther = "سایر"
+    override val categoryAll = "همه دسته‌ها"
+    override val senderFilterLabel = "فرستنده / برنامه"
+    override val aiSummarizeButton = "خلاصه‌سازی AI"
+    override val aiSummarizing = "در حال خلاصه‌سازی..."
+    override val aiSummaryDialogTitle = "خلاصه گفتگو"
+    override val phoneNumbersLabel = "شماره تلفن‌ها"
+    override val callNumber = "تماس"
+    override val copyToClipboard = "کپی در کلیپبورد"
+    override val privateJsonBackupTitle = "پشتیبان محلی JSON (غیررمزگذاری‌شده)"
+    override val privateJsonBackupSubtitle = "ذخیره و بازگردانی فایل JSON در پوشه اسناد خصوصی برنامه"
+    override val createLocalJsonBackup = "ایجاد بکاپ JSON محلی"
+    override val noLocalJsonBackups = "هنوز فایل بکاپ JSON محلی ذخیره نشده است."
+    override val restoreAction = "بازگردانی"
+    override val deleteAction = "حذف"
+    override val swipeDeletedToast = "اعلان حذف شد"
+    override val swipeMarkedReadToast = "خوانده‌شده علامت‌گذاری شد"
+    override val notificationDetailTitle = "جزئیات اعلان"
+    override val waitForReplyTitle = "انتظار پاسخ"
+    override val waitForReplyEnable = "انتظار برای پاسخ"
+    override val waitForReplyStop = "توقف انتظار"
+    override val waitForReplyActiveBadge = "در انتظار"
+    override val waitForReplyReceivedBadge = "پاسخ جدید!"
+    override val waitForReplyBannerWaiting = "انتظار پاسخ فعال است • بررسی هر"
+    override val waitForReplyBannerReceived = "پاسخ خوانده‌نشده دریافت شد! تکرار هشدار هر"
+    override val waitForReplyEnabledToast = "حالت انتظار برای پاسخ فعال شد"
+    override val waitForReplyStoppedToast = "انتظار برای پاسخ متوقف شد"
+    override val waitForReplySettingsSubtitle = "در صورت دریافت پیام از فرستنده مشخص‌شده با نوتیفیکیشن بزرگ هشدار می‌دهد و هر N دقیقه تا زمان خوانده شدن تکرار می‌کند"
+    override val waitForReplyIntervalLabel = "فاصله زمانی بررسی و تکرار هشدار"
+    override val waitForReplyMinutesUnit = "دقیقه"
+    override val waitForReplyVibrateToggle = "لرزش شدید برای هشدار انتظار پاسخ"
+    override val waitForReplyTestAlertButton = "تست نوتیفیکیشن بزرگ هشدار"
+    override val waitForReplyActiveListTitle = "فرستنده‌های در حال انتظار"
+    override val waitForReplyNoActive = "مورد فعالی وجود ندارد. از داخل هر گفتگوی پیامکی دکمه انتظار پاسخ را فعال کنید."
+    override val waitForReplyTestSentToast = "اعلان آزمایشی ارسال شد"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

@@ -10,6 +10,8 @@ import com.example.data.local.SearchSortOrder
 import com.example.data.local.SearchSourceFilter
 import com.example.data.local.SmsDao
 import com.example.data.local.SmsMessage
+import com.example.notifications.NotificationCategory
+import com.example.notifications.NotificationCategoryClassifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -33,7 +35,8 @@ data class SearchResultItem(
     val body: String,
     val timestamp: Long,
     val isOutgoing: Boolean,
-    val deliveryStatus: DeliveryStatus
+    val deliveryStatus: DeliveryStatus,
+    val notificationCategory: NotificationCategory? = null
 )
 
 @Serializable
@@ -106,16 +109,36 @@ class ArchiveSearchRepository(
         }
     }
 
+    fun observeAvailableSenders(): Flow<List<String>> {
+        return combine(
+            smsDao.observeConversations(),
+            notificationDao.observeAll()
+        ) { convs, notifs ->
+            val set = linkedSetOf<String>()
+            convs.forEach { c ->
+                val name = c.contactName?.takeIf { it.isNotBlank() } ?: c.address
+                if (name.isNotBlank()) set.add(name)
+            }
+            notifs.forEach { n ->
+                if (n.appName.isNotBlank()) set.add(n.appName)
+            }
+            set.toList().sorted()
+        }
+    }
+
     fun searchUnified(
         query: String,
         sourceFilter: SearchSourceFilter,
         directionFilter: SearchDirectionFilter,
         sortOrder: SearchSortOrder,
         startMs: Long,
-        endMs: Long
+        endMs: Long,
+        categoryFilter: NotificationCategory? = null,
+        senderFilter: String = ""
     ): Flow<List<SearchResultItem>> {
         val cleanQuery = query.trim()
         val ftsQuery = buildFtsPrefixQuery(cleanQuery)
+        val cleanSenderFilter = senderFilter.trim().lowercase()
 
         val smsFlow = if (ftsQuery != null) {
             combine(
@@ -142,23 +165,35 @@ class ArchiveSearchRepository(
         return combine(smsFlow, notifFlow) { smsList, notifList ->
             val combined = ArrayList<SearchResultItem>(smsList.size + notifList.size)
 
-            if (sourceFilter == SearchSourceFilter.ALL || sourceFilter == SearchSourceFilter.SMS_ONLY) {
+            if ((sourceFilter == SearchSourceFilter.ALL || sourceFilter == SearchSourceFilter.SMS_ONLY) && categoryFilter == null) {
                 for (sms in smsList) {
                     val matchesDirection = when (directionFilter) {
                         SearchDirectionFilter.ALL -> true
                         SearchDirectionFilter.INCOMING -> !sms.isOutgoing
                         SearchDirectionFilter.OUTGOING -> sms.isOutgoing
                     }
-                    if (matchesDirection) {
-                        combined.add(sms.toSearchResult())
-                    }
+                    if (!matchesDirection) continue
+                    val item = sms.toSearchResult()
+                    if (cleanSenderFilter.isNotEmpty() &&
+                        !item.senderDisplayName.lowercase().contains(cleanSenderFilter) &&
+                        !item.senderSecondary.lowercase().contains(cleanSenderFilter)
+                    ) continue
+                    combined.add(item)
                 }
             }
 
             if (sourceFilter == SearchSourceFilter.ALL || sourceFilter == SearchSourceFilter.NOTIFICATIONS_ONLY) {
                 if (directionFilter != SearchDirectionFilter.OUTGOING) {
                     for (notif in notifList) {
-                        combined.add(notif.toSearchResult())
+                        val category = NotificationCategoryClassifier.classify(notif)
+                        if (categoryFilter != null && category != categoryFilter) continue
+                        val item = notif.toSearchResult().copy(notificationCategory = category)
+                        if (cleanSenderFilter.isNotEmpty() &&
+                            !item.senderDisplayName.lowercase().contains(cleanSenderFilter) &&
+                            !item.senderSecondary.lowercase().contains(cleanSenderFilter) &&
+                            !notif.packageName.lowercase().contains(cleanSenderFilter)
+                        ) continue
+                        combined.add(item)
                     }
                 }
             }

@@ -28,20 +28,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -86,6 +96,7 @@ import com.example.data.archive.ConversationExportFormat
 import com.example.data.local.AiTopicWithMessages
 import com.example.data.local.DeliveryStatus
 import com.example.data.local.SmsMessage
+import com.example.sms.ReplyWatch
 import com.example.ui.components.DeliveryStatusIndicator
 import com.example.ui.components.MarkdownText
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -111,12 +122,20 @@ fun ThreadScreen(
     onSaveContact: (String) -> Unit,
     onAskAiAboutThread: () -> Unit = {},
     onOpenAiTopic: (Long) -> Unit = {},
-    onExportThread: (ConversationExportFormat) -> Unit = {}
+    onExportThread: (ConversationExportFormat) -> Unit = {},
+    quickReplyTemplates: List<String> = emptyList(),
+    onAddQuickReply: (String) -> Unit = {},
+    onDeleteQuickReply: (String) -> Unit = {},
+    onResetQuickReplies: () -> Unit = {},
+    activeReplyWatch: ReplyWatch? = null,
+    replyWatchIntervalMinutes: Int = 5,
+    onToggleReplyWatch: (displayName: String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
     val calendarMode = LocalCalendarMode.current
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
     var draft by remember { mutableStateOf("") }
@@ -124,6 +143,9 @@ fun ThreadScreen(
     var showPinnedSheet by remember { mutableStateOf(false) }
     var showThreadAiHistorySheet by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
+    var showQuickReplies by remember { mutableStateOf(true) }
+    var showQuickReplySheet by remember { mutableStateOf(false) }
+    var newQuickReplyText by remember { mutableStateOf("") }
     var copiedMsgId by remember { mutableLongStateOf(-1L) }
     val listState = rememberLazyListState()
 
@@ -254,6 +276,28 @@ fun ThreadScreen(
                         }
                     }
                     IconButton(
+                        onClick = { onToggleReplyWatch(displayName) },
+                        modifier = Modifier.testTag("thread_wait_reply_button")
+                    ) {
+                        Icon(
+                            imageVector = if (activeReplyWatch != null) {
+                                Icons.Filled.NotificationsActive
+                            } else {
+                                Icons.Outlined.NotificationAdd
+                            },
+                            contentDescription = if (activeReplyWatch != null) {
+                                strings.waitForReplyStop
+                            } else {
+                                strings.waitForReplyEnable
+                            },
+                            tint = when {
+                                activeReplyWatch?.hasReceivedReply == true -> MaterialTheme.colorScheme.error
+                                activeReplyWatch != null -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    IconButton(
                         onClick = { onSaveContact(address) },
                         modifier = Modifier.testTag("save_contact_button")
                     ) {
@@ -270,41 +314,98 @@ fun ThreadScreen(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        placeholder = { Text(strings.typeMessageHint) },
-                        maxLines = 4,
-                        shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sms_compose_input")
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilledIconButton(
-                        onClick = {
-                            if (!hasSendSmsPermission) {
-                                onRequestSmsPermissions()
-                            } else {
-                                val text = draft.trim()
-                                if (text.isNotEmpty()) {
-                                    onSendSms(text)
-                                    draft = ""
-                                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(visible = showQuickReplies) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            quickReplyTemplates.forEachIndexed { idx, template ->
+                                SuggestionChip(
+                                    onClick = {
+                                        if (!hasSendSmsPermission) {
+                                            onRequestSmsPermissions()
+                                        } else {
+                                            onSendSms(template)
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                strings.quickReplySentToast,
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = template,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("quick_reply_chip_$idx")
+                                )
                             }
-                        },
-                        enabled = draft.isNotBlank() || !hasSendSmsPermission,
+                            AssistChip(
+                                onClick = { showQuickReplySheet = true },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(strings.manageQuickReplies, style = MaterialTheme.typography.labelMedium) },
+                                modifier = Modifier.testTag("manage_quick_replies_button")
+                            )
+                        }
+                    }
+
+                    Row(
                         modifier = Modifier
-                            .size(48.dp)
-                            .testTag("sms_send_button")
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
+                        IconButton(
+                            onClick = { showQuickReplies = !showQuickReplies },
+                            modifier = Modifier.testTag("toggle_quick_replies_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FlashOn,
+                                contentDescription = strings.toggleQuickReplies,
+                                tint = if (showQuickReplies) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            placeholder = { Text(strings.typeMessageHint) },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sms_compose_input")
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FilledIconButton(
+                            onClick = {
+                                if (!hasSendSmsPermission) {
+                                    onRequestSmsPermissions()
+                                } else {
+                                    val text = draft.trim()
+                                    if (text.isNotEmpty()) {
+                                        onSendSms(text)
+                                        draft = ""
+                                    }
+                                }
+                            },
+                            enabled = draft.isNotBlank() || !hasSendSmsPermission,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("sms_send_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send)
+                        }
                     }
                 }
             }
@@ -315,6 +416,69 @@ fun ThreadScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            AnimatedVisibility(visible = activeReplyWatch != null) {
+                activeReplyWatch?.let { watch ->
+                    val isReceived = watch.hasReceivedReply
+                    Surface(
+                        color = if (isReceived) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("thread_wait_reply_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = null,
+                                tint = if (isReceived) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = (if (isReceived) {
+                                    strings.waitForReplyBannerReceived
+                                } else {
+                                    strings.waitForReplyBannerWaiting
+                                }) + " ${DateUtils.formatNumber(replyWatchIntervalMinutes, isPersian)} ${strings.waitForReplyMinutesUnit}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isReceived) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { onToggleReplyWatch(displayName) },
+                                modifier = Modifier.testTag("thread_wait_reply_stop_button")
+                            ) {
+                                Text(
+                                    text = strings.waitForReplyStop,
+                                    color = if (isReceived) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             AnimatedVisibility(visible = pinnedMessages.isNotEmpty()) {
                 val latestPinned = pinnedMessages.firstOrNull()
                 if (latestPinned != null) {
@@ -845,6 +1009,118 @@ fun ThreadScreen(
                                             Text(strings.continueAiChat)
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQuickReplySheet) {
+        ModalBottomSheet(onDismissRequest = { showQuickReplySheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.quickRepliesTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = { onResetQuickReplies() },
+                        modifier = Modifier.testTag("reset_quick_replies_button")
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.resetDefaults)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newQuickReplyText,
+                        onValueChange = { newQuickReplyText = it },
+                        placeholder = { Text(strings.quickReplyInputHint) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("new_quick_reply_input")
+                    )
+                    Button(
+                        onClick = {
+                            val trimmed = newQuickReplyText.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onAddQuickReply(trimmed)
+                                newQuickReplyText = ""
+                            }
+                        },
+                        enabled = newQuickReplyText.isNotBlank(),
+                        modifier = Modifier.testTag("add_quick_reply_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.addQuickReply)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(quickReplyTemplates, key = { it }) { template ->
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = template,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            draft = template
+                                            showQuickReplySheet = false
+                                        }
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (!hasSendSmsPermission) {
+                                            onRequestSmsPermissions()
+                                        } else {
+                                            onSendSms(template)
+                                            showQuickReplySheet = false
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = MaterialTheme.colorScheme.primary)
+                                }
+                                IconButton(onClick = { onDeleteQuickReply(template) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = strings.deleteMessage, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

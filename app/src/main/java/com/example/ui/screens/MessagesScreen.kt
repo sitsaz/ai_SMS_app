@@ -32,11 +32,13 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MarkChatUnread
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,6 +89,7 @@ import com.example.data.local.ConversationRow
 import com.example.data.local.DeliveryStatus
 import com.example.data.search.SearchResultItem
 import com.example.data.sms.ContactItem
+import com.example.sms.ReplyWatch
 import com.example.ui.components.ContactsPickerSheet
 import com.example.ui.components.DeliveryStatusIndicator
 import com.example.ui.components.SearchResultCard
@@ -116,7 +119,9 @@ fun MessagesScreen(
     onTogglePinThread: (threadId: Long, pinned: Boolean) -> Unit,
     onDeleteThread: (threadId: Long) -> Unit,
     onMarkAllRead: () -> Unit = {},
-    onOpenArchive: () -> Unit = {}
+    onOpenArchive: () -> Unit = {},
+    replyWatches: List<ReplyWatch> = emptyList(),
+    onToggleReplyWatch: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> }
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -427,6 +432,7 @@ fun MessagesScreen(
                         val displayName = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
                         val status = runCatching { DeliveryStatus.valueOf(conv.deliveryStatus) }
                             .getOrDefault(DeliveryStatus.NONE)
+                        val activeWatch = replyWatches.firstOrNull { it.matchesSender(conv.threadId, conv.address) }
 
                         Card(
                             modifier = Modifier
@@ -439,6 +445,7 @@ fun MessagesScreen(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = when {
+                                    activeWatch?.hasReceivedReply == true -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
                                     conv.isPinned -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                                     conv.unreadCount > 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
                                     else -> MaterialTheme.colorScheme.surfaceContainerLow
@@ -472,10 +479,27 @@ fun MessagesScreen(
                                                 )
                                                 Spacer(Modifier.width(4.dp))
                                             }
+                                            if (activeWatch != null) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.NotificationsActive,
+                                                    contentDescription = if (activeWatch.hasReceivedReply) {
+                                                        strings.waitForReplyReceivedBadge
+                                                    } else {
+                                                        strings.waitForReplyActiveBadge
+                                                    },
+                                                    tint = if (activeWatch.hasReceivedReply) {
+                                                        MaterialTheme.colorScheme.error
+                                                    } else {
+                                                        MaterialTheme.colorScheme.primary
+                                                    },
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                            }
                                             Text(
                                                 text = displayName,
                                                 style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = if (conv.unreadCount > 0 || conv.isPinned) FontWeight.Bold else FontWeight.SemiBold,
+                                                fontWeight = if (conv.unreadCount > 0 || conv.isPinned || activeWatch != null) FontWeight.Bold else FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -580,10 +604,32 @@ fun MessagesScreen(
 
     threadActionTarget?.let { conv ->
         val displayTitle = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
+        val isWatching = replyWatches.any { it.matchesSender(conv.threadId, conv.address) }
         AlertDialog(
             onDismissRequest = { threadActionTarget = null },
             title = { Text(displayTitle) },
-            text = { Text(conv.body.take(120)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(conv.body.take(120))
+                    FilledTonalButton(
+                        onClick = {
+                            onToggleReplyWatch(conv.threadId, conv.address, displayTitle)
+                            threadActionTarget = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_toggle_wait_reply_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isWatching) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isWatching) strings.waitForReplyStop else strings.waitForReplyEnable)
+                    }
+                }
+            },
             confirmButton = {
                 FilledTonalButton(
                     onClick = {

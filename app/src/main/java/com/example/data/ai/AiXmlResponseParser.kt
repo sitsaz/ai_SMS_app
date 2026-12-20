@@ -43,6 +43,14 @@ object AiXmlResponseParser {
 
     private val refRegex = Regex("""\b(?:sms|notif):\d+\b""")
     private val strayAmpRegex = Regex("""&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)""")
+    private val xmlStructureTagHint = Regex("""</?(?:ai_search_response|search_response|response|matches|match|snippet|reason|followups|question|answer|summary)\b""", RegexOption.IGNORE_CASE)
+    private val leakedTagRegex = Regex("""</?(?:ai_search_response|search_response|response|matches|match|snippet|reason|excerpt|relevance|followups|follow_ups|question|answer|summary|message|id|matched_id|ref)\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val matchBlockRegex = Regex("""<match\b([^>]*)>([\s\S]*?)</match>""", RegexOption.IGNORE_CASE)
+    private val orphanSnippetReasonRegex = Regex("""<snippet>([\s\S]*?)</snippet>\s*(?:<reason>([\s\S]*?)</reason>)?""", RegexOption.IGNORE_CASE)
+    private val questionTagRegex = Regex("""<question>([\s\S]*?)</question>""", RegexOption.IGNORE_CASE)
+    private val answerTagRegex = Regex("""<answer>([\s\S]*?)</answer>""", RegexOption.IGNORE_CASE)
+    private val summaryTagRegex = Regex("""<summary>([\s\S]*?)</summary>""", RegexOption.IGNORE_CASE)
+    private val attrRegex = Regex("""(\w+)\s*=\s*["']([^"']*)["']""")
 
     fun parse(rawResponse: String): AiParsedSearchResponse {
         val cleaned = stripMarkdownFences(rawResponse)
@@ -52,19 +60,159 @@ object AiXmlResponseParser {
 
         // 1. Primary path: Structured XML response (<ai_search_response> ... </ai_search_response>)
         extractXmlBlock(cleaned)?.let { xmlBlock ->
-            parseXmlBlock(xmlBlock)?.let { return it }
+            parseXmlBlock(xmlBlock)?.let { parsed ->
+                return parsed.copy(answer = stripLeakedXmlTags(parsed.answer))
+            }
         }
 
-        // 2. Secondary path: Structured JSON fallback
-        parseJsonBlock(cleaned)?.let { return it }
+        // 2. Resilient partial/malformed XML fallback (handles missing root tags, unclosed tags, or stray fragments like user reported)
+        if (xmlStructureTagHint.containsMatchIn(cleaned)) {
+            parseMalformedXmlFallback(cleaned)?.let { return it }
+        }
 
-        // 3. Final fallback: Plain text with inline sms:/notif: ref extraction
+        // 3. Secondary path: Structured JSON fallback
+        parseJsonBlock(cleaned)?.let { parsed ->
+            return parsed.copy(answer = stripLeakedXmlTags(parsed.answer))
+        }
+
+        // 4. Final fallback: Plain text with inline sms:/notif: ref extraction
         val refs = refRegex.findAll(cleaned).map { it.value }.distinct().toList()
         return AiParsedSearchResponse(
-            answer = cleaned,
+            answer = stripLeakedXmlTags(cleaned),
             matchedRefs = refs,
             responseFormat = "text"
         )
+    }
+
+    fun stripLeakedXmlTags(text: String): String {
+        if (text.isBlank()) return ""
+        return text
+            .replace(leakedTagRegex, "")
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .replace(Regex("""\n{3,}"""), "\n\n")
+            .trim()
+    }
+
+    private fun parseMalformedXmlFallback(text: String): AiParsedSearchResponse? {
+        val refSet = linkedSetOf<String>()
+        val matches = mutableListOf<AiSearchMatch>()
+
+        // Capture explicit <match ...>...</match> blocks
+        for (m in matchBlockRegex.findAll(text)) {
+            val attrsRaw = m.groupValues[1]
+            val body = m.groupValues[2]
+            val attrs = attrRegex.findAll(attrsRaw).associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
+            val refId = attrs["id"].orEmpty()
+                .ifBlank { attrs["ref"].orEmpty() }
+                .ifBlank { extractSingleTag(body, "id").orEmpty() }
+                .trim()
+            val snippet = extractSingleTag(body, "snippet")
+                ?: extractSingleTag(body, "excerpt")
+                ?: ""
+            val reason = extractSingleTag(body, "reason")
+                ?: extractSingleTag(body, "relevance")
+                ?: ""
+            if (isValidRefId(refId)) {
+                refSet.add(refId)
+                matches.add(
+                    AiSearchMatch(
+                        refId = refId,
+                        source = attrs["source"].orEmpty().ifBlank { if (refId.startsWith("notif:")) "notification" else "sms" },
+                        sender = attrs["sender"].orEmpty(),
+                        snippet = stripLeakedXmlTags(snippet),
+                        relevanceReason = stripLeakedXmlTags(reason),
+                        dateText = attrs["date"].orEmpty()
+                    )
+                )
+            }
+        }
+
+        // Capture follow-up questions inside <question>...</question>
+        val followUps = questionTagRegex.findAll(text)
+            .map { stripLeakedXmlTags(it.groupValues[1]) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(3)
+            .toList()
+
+        val summary = summaryTagRegex.find(text)?.groupValues?.getOrNull(1)?.let(::stripLeakedXmlTags).orEmpty()
+        val explicitAnswer = answerTagRegex.find(text)?.groupValues?.getOrNull(1)?.let(::stripLeakedXmlTags).orEmpty()
+
+        // Also extract any sms:/notif: refs found anywhere in the payload
+        refRegex.findAll(text).forEach { refSet.add(it.value) }
+
+        // Build clean prose answer outside <matches> and <followups>
+        val proseBeforeXml = text
+            .replace(matchBlockRegex, "\n")
+            .replace(Regex("""<followups\b[^>]*>[\s\S]*?</followups>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""<followups\b[^>]*>[\s\S]*$""", RegexOption.IGNORE_CASE), "\n")
+            .replace(questionTagRegex, "\n")
+            .replace(summaryTagRegex, "\n")
+            .let { cleanedProse ->
+                if (matches.isNotEmpty()) {
+                    cleanedProse
+                        .replace(orphanSnippetReasonRegex, "\n")
+                        .replace(Regex("""<matches\b[^>]*>""", RegexOption.IGNORE_CASE), "\n")
+                        .replace(Regex("""</matches>""", RegexOption.IGNORE_CASE), "\n")
+                } else {
+                    cleanedProse
+                }
+            }
+            .let(::stripLeakedXmlTags)
+
+        val formattedFallbackAnswer = buildString {
+            when {
+                explicitAnswer.isNotBlank() -> append(explicitAnswer)
+                proseBeforeXml.isNotBlank() -> append(proseBeforeXml)
+                else -> {
+                    val orphanSnippets = orphanSnippetReasonRegex.findAll(text).toList()
+                    if (orphanSnippets.isNotEmpty()) {
+                        orphanSnippets.forEachIndexed { idx, sm ->
+                            val snip = stripLeakedXmlTags(sm.groupValues[1])
+                            val reason = stripLeakedXmlTags(sm.groupValues.getOrNull(2).orEmpty())
+                            if (snip.isNotBlank()) {
+                                if (isNotEmpty()) append("\n\n")
+                                append("- **$snip**")
+                                if (reason.isNotBlank()) {
+                                    append("\n  *$reason*")
+                                }
+                            }
+                        }
+                    } else if (matches.isNotEmpty()) {
+                        matches.forEach { m ->
+                            if (isNotEmpty()) append("\n\n")
+                            if (m.sender.isNotBlank()) {
+                                append("- **${m.sender}**")
+                                if (m.dateText.isNotBlank()) append(" (${m.dateText})")
+                                append(":\n  ")
+                            } else {
+                                append("- ")
+                            }
+                            append(m.snippet)
+                            if (m.relevanceReason.isNotBlank()) {
+                                append("\n  *${m.relevanceReason}*")
+                            }
+                        }
+                    }
+                }
+            }
+        }.trim()
+
+        if (formattedFallbackAnswer.isBlank() && matches.isEmpty() && followUps.isEmpty()) return null
+
+        return AiParsedSearchResponse(
+            answer = formattedFallbackAnswer,
+            summary = summary,
+            matchedRefs = refSet.toList(),
+            matches = matches,
+            suggestedFollowUps = followUps,
+            responseFormat = "xml"
+        )
+    }
+
+    private fun extractSingleTag(input: String, tagName: String): String? {
+        val regex = Regex("""<$tagName\b[^>]*>([\s\S]*?)</$tagName>""", RegexOption.IGNORE_CASE)
+        return regex.find(input)?.groupValues?.getOrNull(1)?.trim()
     }
 
     fun encodeToJson(response: AiParsedSearchResponse): String =

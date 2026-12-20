@@ -13,6 +13,7 @@ import com.example.core.localization.DateUtils
 import com.example.data.drive.DriveAccountTokenOutcome
 import com.example.data.drive.DriveBackupFileInfo
 import com.example.data.drive.GoogleDriveAuthHelper
+import com.example.data.drive.LocalBackupFileInfo
 import com.example.data.drive.PkceSession
 import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
@@ -69,12 +70,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val settingsRepo = container.settingsRepository
     private val aiClient = container.aiSearchClient
     private val backupManager = container.backupManager
+    private val localJsonBackupManager = container.localJsonBackupManager
 
     val apkPackageName: String = GoogleDriveAuthHelper.getAppPackageName(application)
     val apkSha1Fingerprint: String = GoogleDriveAuthHelper.getAppSigningSha1(application)
 
     private val _driveState = MutableStateFlow(DriveBackupUiState())
     val driveState: StateFlow<DriveBackupUiState> = _driveState.asStateFlow()
+
+    private val _localBackups = MutableStateFlow<List<LocalBackupFileInfo>>(emptyList())
+    val localBackups: StateFlow<List<LocalBackupFileInfo>> = _localBackups.asStateFlow()
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow
         .onEach { s ->
@@ -127,6 +132,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
+            refreshLocalBackups()
         }
     }
 
@@ -164,6 +170,171 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setSmsRingtone(uri: String, title: String) {
         viewModelScope.launch { settingsRepo.setSmsRingtone(uri, title) }
+    }
+
+    fun addQuickReplyTemplate(template: String, isPersian: Boolean) {
+        val clean = template.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().resolvedQuickReplies(isPersian)
+            settingsRepo.saveQuickReplyTemplates(current + clean)
+        }
+    }
+
+    fun deleteQuickReplyTemplate(template: String, isPersian: Boolean) {
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().resolvedQuickReplies(isPersian)
+            settingsRepo.saveQuickReplyTemplates(current.filterNot { it == template })
+        }
+    }
+
+    fun resetQuickReplyTemplates() {
+        viewModelScope.launch { settingsRepo.resetQuickReplyTemplates() }
+    }
+
+    fun setAutoCopyOtp(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoCopyOtp(enabled) }
+    }
+
+    fun addBlockedPackage(pkg: String) {
+        val clean = pkg.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().blockedNotificationPackages
+            settingsRepo.saveBlockedNotificationPackages(current + clean)
+        }
+    }
+
+    fun removeBlockedPackage(pkg: String) {
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().blockedNotificationPackages
+            settingsRepo.saveBlockedNotificationPackages(current - pkg)
+        }
+    }
+
+    fun addBlockedKeyword(keyword: String) {
+        val clean = keyword.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().blockedNotificationKeywords
+            settingsRepo.saveBlockedNotificationKeywords(current + clean)
+        }
+    }
+
+    fun removeBlockedKeyword(keyword: String) {
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().blockedNotificationKeywords
+            settingsRepo.saveBlockedNotificationKeywords(current - keyword)
+        }
+    }
+
+    fun setReplyWatchIntervalMinutes(minutes: Int) {
+        viewModelScope.launch {
+            settingsRepo.setReplyWatchIntervalMinutes(minutes)
+            container.replyWatchManager.checkPendingWatchesAndRealert()
+        }
+    }
+
+    fun setReplyWatchVibrate(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setReplyWatchVibrate(enabled)
+        }
+    }
+
+    fun stopReplyWatch(threadId: Long, address: String = "") {
+        viewModelScope.launch {
+            container.replyWatchManager.stopWatch(threadId, address)
+        }
+    }
+
+    fun sendTestReplyWatchAlert(isPersian: Boolean) {
+        viewModelScope.launch {
+            container.replyWatchManager.sendTestUrgentAlert(isPersian)
+        }
+    }
+
+    fun refreshLocalBackups() {
+        viewModelScope.launch {
+            _localBackups.value = localJsonBackupManager.listBackups()
+        }
+    }
+
+    fun createLocalJsonBackup(isPersian: Boolean) {
+        viewModelScope.launch {
+            val s = settingsRepo.getCurrentSettings()
+            _driveState.update { it.copy(isBusy = true, statusMessage = null, isError = false) }
+            val res = localJsonBackupManager.createUnencryptedBackup(
+                includeSms = s.backupIncludeSms,
+                includeNotifications = s.backupIncludeNotifications
+            )
+            val updated = localJsonBackupManager.listBackups()
+            _localBackups.value = updated
+            _driveState.update { cur ->
+                res.fold(
+                    onSuccess = { info ->
+                        cur.copy(
+                            isBusy = false,
+                            statusMessage = if (isPersian) {
+                                "فایل بکاپ JSON ذخیره شد: ${info.fileName}"
+                            } else {
+                                "Saved JSON backup: ${info.fileName}"
+                            },
+                            isError = false
+                        )
+                    },
+                    onFailure = { err ->
+                        cur.copy(isBusy = false, statusMessage = err.localizedMessage, isError = true)
+                    }
+                )
+            }
+        }
+    }
+
+    fun restoreLocalJsonBackup(fileName: String, isPersian: Boolean) {
+        viewModelScope.launch {
+            val s = settingsRepo.getCurrentSettings()
+            _driveState.update { it.copy(isBusy = true, statusMessage = null, isError = false) }
+            val res = localJsonBackupManager.restoreFromBackup(
+                fileName = fileName,
+                restoreSms = s.backupIncludeSms,
+                restoreNotifications = s.backupIncludeNotifications
+            )
+            _driveState.update { cur ->
+                res.fold(
+                    onSuccess = { summary ->
+                        val smsN = DateUtils.formatNumber(summary.restoredSmsCount, isPersian)
+                        val notifN = DateUtils.formatNumber(summary.restoredNotificationCount, isPersian)
+                        cur.copy(
+                            isBusy = false,
+                            statusMessage = if (isPersian) {
+                                "بازگردانی انجام شد: $smsN پیامک و $notifN اعلان."
+                            } else {
+                                "Restored $smsN SMS and $notifN alerts."
+                            },
+                            isError = false
+                        )
+                    },
+                    onFailure = { err ->
+                        cur.copy(isBusy = false, statusMessage = err.localizedMessage, isError = true)
+                    }
+                )
+            }
+        }
+    }
+
+    fun deleteLocalJsonBackup(fileName: String, isPersian: Boolean) {
+        viewModelScope.launch {
+            val deleted = localJsonBackupManager.deleteBackup(fileName)
+            _localBackups.value = localJsonBackupManager.listBackups()
+            if (deleted) {
+                _driveState.update {
+                    it.copy(
+                        statusMessage = if (isPersian) "فایل بکاپ حذف شد." else "Local backup deleted.",
+                        isError = false
+                    )
+                }
+            }
+        }
     }
 
     fun setBackupScope(includeSms: Boolean, includeNotifications: Boolean) {

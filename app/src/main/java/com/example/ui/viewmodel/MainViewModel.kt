@@ -18,6 +18,9 @@ import com.example.data.local.SearchSourceFilter
 import com.example.data.search.SearchResultItem
 import com.example.data.search.toSearchResult
 import com.example.data.sms.ContactItem
+import com.example.notifications.NotificationArchiveService
+import com.example.notifications.SmsAppExclusion
+import com.example.sms.ReplyWatch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +66,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val notifications: StateFlow<List<NotificationItem>> = notificationRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val replyWatches: StateFlow<List<ReplyWatch>> = settingsRepository.settingsFlow
+        .map { it.replyWatches }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _isSmsSearchExpanded = MutableStateFlow(false)
@@ -198,16 +205,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun ensureSmsObserverRegistered() {
         refreshSystemStatuses()
+        val ctx = getApplication<Application>()
         if (_systemStatus.value.hasSmsPermissions) {
             container.smsProviderObserver.registerIfPermitted()
+        }
+        if (_systemStatus.value.isNotificationListenerEnabled) {
+            NotificationArchiveService.requestRebindAndSync(ctx)
+        }
+    }
+
+    fun refreshNotificationsListener() {
+        val ctx = getApplication<Application>()
+        refreshSystemStatuses()
+        viewModelScope.launch {
+            notificationRepository.purgeExcludedPackages(SmsAppExclusion.getExcludedSmsPackages(ctx))
+            NotificationArchiveService.requestRebindAndSync(ctx)
         }
     }
 
     fun syncAllIfPermitted() {
         viewModelScope.launch {
+            val ctx = getApplication<Application>()
             refreshSystemStatuses()
             _isSyncing.value = true
             try {
+                notificationRepository.purgeExcludedPackages(SmsAppExclusion.getExcludedSmsPackages(ctx))
+                if (_systemStatus.value.isNotificationListenerEnabled) {
+                    NotificationArchiveService.requestRebindAndSync(ctx)
+                }
                 if (_systemStatus.value.hasContactsPermission) {
                     _contacts.value = contactsRepository.loadContacts()
                 }
@@ -262,6 +287,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun markAllNotificationsRead() {
         viewModelScope.launch {
             notificationRepository.markAllRead()
+        }
+    }
+
+    fun toggleReplyWatch(
+        threadId: Long,
+        address: String,
+        displayName: String,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val enabled = container.replyWatchManager.toggleWatch(threadId, address, displayName)
+            onResult(enabled)
+        }
+    }
+
+    fun stopReplyWatch(threadId: Long, address: String = "") {
+        viewModelScope.launch {
+            container.replyWatchManager.stopWatch(threadId, address)
         }
     }
 

@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".AiSmsApplication"
@@ -84,6 +86,17 @@
             <intent-filter>
                 <action android:name="com.example.ACTION_SMS_SENT" />
                 <action android:name="com.example.ACTION_SMS_DELIVERED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".sms.ReplyWatchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.ACTION_CHECK_REPLY_WATCH" />
+                <action android:name="com.example.ACTION_REPLY_WATCH_MARK_READ" />
+                <action android:name="com.example.ACTION_REPLY_WATCH_STOP" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 

@@ -24,6 +24,7 @@ import com.example.data.local.SmsMessage
 import com.example.data.local.SmsThreadDao
 import com.example.data.local.SmsThreadEntity
 import com.example.data.preferences.SettingsRepository
+import com.example.sms.ReplyWatchManager
 import com.example.sms.SmsSenderManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +36,8 @@ class SmsRepository(
     private val smsThreadDao: SmsThreadDao? = null,
     private val contactsRepository: ContactsRepository,
     private val senderManager: SmsSenderManager,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val replyWatchManager: ReplyWatchManager? = null
 ) {
 
     fun observeConversations(): Flow<List<ConversationRow>> = smsDao.observeConversations()
@@ -145,7 +147,11 @@ class SmsRepository(
         imported.size
     }
 
-    suspend fun syncRecentChanges(limit: Int = 80): Int = syncFromSystemInbox(limit = limit)
+    suspend fun syncRecentChanges(limit: Int = 80): Int {
+        val count = syncFromSystemInbox(limit = limit)
+        replyWatchManager?.checkPendingWatchesAndRealert()
+        return count
+    }
 
     suspend fun resolveOrCreateThreadId(address: String): Long = withContext(Dispatchers.IO) {
         val normalized = ContactsRepository.normalizeNumberKey(address)
@@ -246,23 +252,38 @@ class SmsRepository(
             }
         }
 
-        val localId = smsDao.insertMessage(
-            SmsMessage(
-                systemSmsId = systemSmsId,
-                threadId = threadId,
-                sender = contactName ?: cleanAddress,
-                address = cleanAddress,
-                normalizedAddress = normalized,
-                contactName = contactName,
-                body = body,
-                timestamp = timestamp,
-                isOutgoing = false,
-                deliveryStatus = DeliveryStatus.NONE.name,
-                isRead = false
-            )
+        val incomingEntity = SmsMessage(
+            systemSmsId = systemSmsId,
+            threadId = threadId,
+            sender = contactName ?: cleanAddress,
+            address = cleanAddress,
+            normalizedAddress = normalized,
+            contactName = contactName,
+            body = body,
+            timestamp = timestamp,
+            isOutgoing = false,
+            deliveryStatus = DeliveryStatus.NONE.name,
+            isRead = false
         )
+        val localId = smsDao.insertMessage(incomingEntity)
 
         syncThreadSummary(threadId)
+
+        replyWatchManager?.onIncomingSms(
+            incomingEntity.copy(id = if (localId > 0L) localId else incomingEntity.id)
+        )
+
+        val settings = settingsRepository.getCurrentSettings()
+        if (settings.autoCopyOtp) {
+            val isPersian = settings.language.code.equals("fa", ignoreCase = true) ||
+                settings.resolvedCalendarMode == com.example.core.localization.CalendarMode.JALALI
+            com.example.sms.OtpExtractor.copyOtpIfDetected(
+                context = context,
+                body = body,
+                isPersian = isPersian,
+                showToast = true
+            )
+        }
 
         postIncomingSmsNotification(
             threadId = threadId,
@@ -295,7 +316,8 @@ class SmsRepository(
             vibrate = settings.notificationVibrate
         )
         val launchIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_OPEN_DESTINATION, "THREAD")
             putExtra(MainActivity.EXTRA_OPEN_THREAD_ID, threadId)
             putExtra(MainActivity.EXTRA_OPEN_ADDRESS, address)
             putExtra(MainActivity.EXTRA_OPEN_MESSAGE_ID, messageId)
@@ -356,6 +378,7 @@ class SmsRepository(
                 )
             }
         }
+        replyWatchManager?.onThreadMarkedRead(threadId)
     }
 
     suspend fun markAllMessagesRead() = withContext(Dispatchers.IO) {
@@ -372,6 +395,7 @@ class SmsRepository(
                 )
             }
         }
+        replyWatchManager?.onAllThreadsMarkedRead()
     }
 
     suspend fun deleteMessage(message: SmsMessage) = withContext(Dispatchers.IO) {

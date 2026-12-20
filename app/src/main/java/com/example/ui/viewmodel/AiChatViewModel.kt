@@ -146,6 +146,12 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
+    private val _isSummarizing = MutableStateFlow(false)
+    val isSummarizing: StateFlow<Boolean> = _isSummarizing.asStateFlow()
+
+    private val _topicSummaryDialogText = MutableStateFlow<String?>(null)
+    val topicSummaryDialogText: StateFlow<String?> = _topicSummaryDialogText.asStateFlow()
+
     private val _xmlPreview = MutableStateFlow<XmlArchiveBuildResult?>(null)
     val xmlPreview: StateFlow<XmlArchiveBuildResult?> = _xmlPreview.asStateFlow()
 
@@ -319,6 +325,34 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissXmlPreview() {
         _xmlPreview.value = null
+    }
+
+    fun summarizeActiveTopic(isPersian: Boolean) {
+        val topicId = _activeSessionTopicId.value ?: return
+        if (_isSummarizing.value) return
+        viewModelScope.launch {
+            _isSummarizing.value = true
+            try {
+                val settings = settingsRepo.getCurrentSettings()
+                val topic = chatArchiveRepo.getTopicById(topicId)
+                val msgs = chatArchiveRepo.getMessagesForTopicOnce(topicId)
+                val res = aiClient.summarizeConversation(
+                    settings = settings,
+                    topicTitle = topic?.title.orEmpty(),
+                    messages = msgs,
+                    isPersian = isPersian
+                )
+                _topicSummaryDialogText.value = res.getOrElse { err ->
+                    err.localizedMessage ?: err.message ?: "Failed to summarize conversation"
+                }
+            } finally {
+                _isSummarizing.value = false
+            }
+        }
+    }
+
+    fun dismissTopicSummary() {
+        _topicSummaryDialogText.value = null
     }
 
     suspend fun exportTopic(

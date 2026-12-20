@@ -229,7 +229,10 @@ fun MarkdownText(
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     baseStyle: TextStyle = MaterialTheme.typography.bodyMedium
 ) {
-    val blocks = remember(markdown) { MarkdownParser.parse(markdown) }
+    val sanitized = remember(markdown) {
+        com.example.data.ai.AiXmlResponseParser.stripLeakedXmlTags(markdown)
+    }
+    val blocks = remember(sanitized) { MarkdownParser.parse(sanitized) }
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val context = LocalContext.current
@@ -619,17 +622,21 @@ fun buildInlineMarkdownAnnotatedString(
                 }
             }
 
-            // Autolink bare http(s)://...
+            // Autolink bare http(s)://, tg://, www., tel:
             if (input.startsWith("http://", idx, ignoreCase = true) ||
-                input.startsWith("https://", idx, ignoreCase = true)
+                input.startsWith("https://", idx, ignoreCase = true) ||
+                input.startsWith("tg://", idx, ignoreCase = true) ||
+                input.startsWith("tel:", idx, ignoreCase = true) ||
+                input.startsWith("www.", idx, ignoreCase = true)
             ) {
                 var end = idx
-                while (end < len && !input[end].isWhitespace() && input[end] !in listOf(')', ']', '>', '"', '\'')) {
+                while (end < len && !input[end].isWhitespace() && input[end] !in listOf(')', ']', '>', '"', '\'', '،', '؛')) {
                     end++
                 }
-                val url = input.substring(idx, end)
+                val rawUrl = input.substring(idx, end)
+                val targetUrl = LinkExtractor.cleanUrl(rawUrl)
                 val start = length
-                append(url)
+                append(rawUrl)
                 addStyle(
                     SpanStyle(
                         color = linkColor,
@@ -638,7 +645,7 @@ fun buildInlineMarkdownAnnotatedString(
                     start,
                     length
                 )
-                addStringAnnotation("URL", url, start, length)
+                addStringAnnotation("URL", targetUrl, start, length)
                 idx = end
                 continue
             }
@@ -648,3 +655,94 @@ fun buildInlineMarkdownAnnotatedString(
         }
     }
 }
+
+@Suppress("DEPRECATION")
+@Composable
+fun ClickableNotificationText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    onOpenUrl: (String) -> Unit,
+    onOpenPhone: (String) -> Unit
+) {
+    val linkColor = MaterialTheme.colorScheme.primary
+    val phoneColor = MaterialTheme.colorScheme.secondary
+    val annotated = remember(text, linkColor, phoneColor) {
+        buildAnnotatedString {
+            append(text)
+            val urlRegex = Regex(
+                """(?i)\b(?:https?://|intent://|tg://|whatsapp://|rubika://|eitaa://|bale://|snapp://|digikala://|divar://|torob://|instagram://|market://|mailto:|tel:|www\.)[^\s<>"'\]\)،؛؟«»]+"""
+            )
+            val urlRanges = mutableListOf<IntRange>()
+            urlRegex.findAll(text).forEach { m ->
+                val cleaned = LinkExtractor.cleanUrl(m.value)
+                urlRanges.add(m.range)
+                addStyle(
+                    SpanStyle(
+                        color = linkColor,
+                        textDecoration = TextDecoration.Underline,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    m.range.first,
+                    m.range.last + 1
+                )
+                addStringAnnotation("URL", cleaned, m.range.first, m.range.last + 1)
+            }
+
+            val phoneRegex = Regex(
+                """(?<!\d)(?:\+?\d[\d\s\-().]{6,16}\d|[۰-۹+][۰-۹\s\-().]{6,16}[۰-۹])(?!\d)"""
+            )
+            phoneRegex.findAll(text).forEach { m ->
+                val rawNum = m.value.trim()
+                val asciiNum = LinkExtractor.toAsciiDigits(rawNum)
+                val digitsOnly = asciiNum.filter { it.isDigit() }
+                if (digitsOnly.length in 7..15 &&
+                    !rawNum.contains('/') &&
+                    !rawNum.contains(':') &&
+                    !rawNum.contains('.') &&
+                    (asciiNum.startsWith("+") || asciiNum.startsWith("0") || digitsOnly.length in 10..12 || rawNum.contains('-'))
+                ) {
+                    val hasOverlap = urlRanges.any { it.first <= m.range.last && m.range.first <= it.last }
+                    if (!hasOverlap) {
+                        val cleaned = if (asciiNum.startsWith("+")) "+$digitsOnly" else digitsOnly
+                        addStyle(
+                            SpanStyle(
+                                color = phoneColor,
+                                textDecoration = TextDecoration.Underline,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            m.range.first,
+                            m.range.last + 1
+                        )
+                        addStringAnnotation("PHONE", cleaned, m.range.first, m.range.last + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    val hasAnnotations = remember(annotated) {
+        annotated.getStringAnnotations("URL", 0, annotated.length).isNotEmpty() ||
+            annotated.getStringAnnotations("PHONE", 0, annotated.length).isNotEmpty()
+    }
+
+    if (hasAnnotations) {
+        ClickableText(
+            text = annotated,
+            style = style,
+            modifier = modifier,
+            onClick = { offset ->
+                annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let {
+                    onOpenUrl(it.item)
+                    return@ClickableText
+                }
+                annotated.getStringAnnotations("PHONE", offset, offset).firstOrNull()?.let {
+                    onOpenPhone(it.item)
+                }
+            }
+        )
+    } else {
+        Text(text = annotated, style = style, modifier = modifier)
+    }
+}
+
