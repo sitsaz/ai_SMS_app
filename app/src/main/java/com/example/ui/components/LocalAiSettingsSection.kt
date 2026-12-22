@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.OfflineBolt
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UploadFile
@@ -53,6 +55,7 @@ import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.data.ai.local.InstalledLocalModel
 import com.example.data.ai.local.LocalAiMode
+import com.example.data.ai.local.LocalEngineRuntimeState
 import com.example.data.ai.local.LocalModelCatalog
 import com.example.data.ai.local.LocalModelDownloadState
 import com.example.data.ai.local.LocalModelSpec
@@ -69,12 +72,16 @@ fun LocalAiSettingsSection(
     statusMessage: String?,
     statusIsError: Boolean,
     isTestingLocalModel: Boolean,
+    localEngineState: LocalEngineRuntimeState = LocalEngineRuntimeState(),
     onModeChange: (LocalAiMode) -> Unit,
+    onIdleOffloadMinutesChange: (Int) -> Unit = {},
+    onOffloadNow: () -> Unit = {},
     onSelectModel: (String) -> Unit,
     onDownloadModel: (LocalModelSpec) -> Unit,
     onCancelDownload: () -> Unit,
     onDeleteModel: (InstalledLocalModel) -> Unit,
     onPickFolder: () -> Unit,
+    onGrantDefaultFolder: () -> Unit = onPickFolder,
     onImportModelFile: () -> Unit,
     onScanSavedModels: () -> Unit,
     onTestLocalModel: () -> Unit,
@@ -181,13 +188,44 @@ fun LocalAiSettingsSection(
                 }
             }
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                settings.installedLocalModels.isEmpty() &&
+                settings.customModelFolderUri.isBlank()
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.localAiReinstallScanHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Button(
+                            onClick = onGrantDefaultFolder,
+                            modifier = Modifier.testTag("grant_default_model_folder_button")
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.localAiGrantDefaultFolderButton)
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(
-                    onClick = onPickFolder,
+                    onClick = onGrantDefaultFolder,
                     modifier = Modifier.testTag("pick_model_folder_button")
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -209,6 +247,106 @@ fun LocalAiSettingsSection(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(strings.scanDownloadsModelsButton)
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.localAiOffloadLabel,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = strings.localAiOffloadDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    val offloadOptions = listOf(0, 1, 2, 5, 10, 15, 30)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        offloadOptions.forEach { mins ->
+                            val label = if (mins == 0) {
+                                strings.localAiOffloadNever
+                            } else {
+                                if (isPersian) "${DateUtils.formatNumber(mins, true)} دقیقه" else "${mins}m"
+                            }
+                            FilterChip(
+                                selected = settings.localAiIdleOffloadMinutes == mins,
+                                onClick = { onIdleOffloadMinutesChange(mins) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("local_ai_offload_chip_$mins")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val stateText = when {
+                            localEngineState.isLoading -> strings.localAiStateLoading
+                            localEngineState.isLoaded -> buildString {
+                                append(strings.localAiStateLoaded)
+                                localEngineState.loadedModelName?.takeIf { it.isNotBlank() }?.let {
+                                    append(" • ").append(it)
+                                }
+                            }
+                            else -> strings.localAiStateOffloaded
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (localEngineState.isLoaded) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            Text(
+                                text = stateText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (localEngineState.isLoaded) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        if (localEngineState.isLoaded) {
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = onOffloadNow,
+                                modifier = Modifier.testTag("offload_local_model_now_button")
+                            ) {
+                                Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.localAiOffloadNowButton)
+                            }
+                        }
+                    }
                 }
             }
 

@@ -409,6 +409,46 @@ interface AppStrings {
     val telemetryExpand: String
     val telemetryCollapse: String
     val telemetryActiveLocalAi: String
+    val localAiOffloadLabel: String
+    val localAiOffloadDesc: String
+    val localAiOffloadNever: String
+    val localAiOffloadNowButton: String
+    val localAiStateLoaded: String
+    val localAiStateLoading: String
+    val localAiStateOffloaded: String
+    val localAiGrantDefaultFolderButton: String
+    val localAiReinstallScanHint: String
+    val defaultSmsRestrictedTitle: String
+    val defaultSmsRestrictedBody: String
+    val defaultSmsRestrictedStep1: String
+    val defaultSmsRestrictedStep2: String
+    val defaultSmsRestrictedStep3: String
+    val defaultSmsRestrictedNote: String
+    val defaultSmsHelpButton: String
+    val openDefaultAppsSettings: String
+    val retryAction: String
+    val enableContactsOptionalButton: String
+    val enableNotificationsOptionalButton: String
+    val forwardMessage: String
+    val forwardTitle: String
+    val forwardSelectRecipient: String
+    val forwardManualPhoneHint: String
+    val forwardSendButton: String
+    val forwardedToast: String
+    val smsSortOrderLabel: String
+    val smsSortUnreadFirst: String
+    val smsSortNewestFirst: String
+    val smsSortOldestFirst: String
+    val smsSortNameAsc: String
+    val filtersButton: String
+    val clearAllFilters: String
+    val filterUnreadOnly: String
+    val filterWithLinks: String
+    val notifActionMarkRead: String
+    val notifActionReply: String
+    val notifReplyHint: String
+    val notifReplySent: String
+    val notifReplyFailed: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -420,14 +460,14 @@ private object EnglishStrings : AppStrings {
     override val defaultSmsBannerTitle = "Set as Default SMS App"
     override val defaultSmsBannerBody = "Enable sending, receiving, and live delivery reports."
     override val setAsDefaultSms = "Set Default"
-    override val smsPermissionsMissingTitle = "SMS & Contacts Access Needed"
+    override val smsPermissionsMissingTitle = "SMS Access Needed"
     override val smsPermissionsMissingBody = "Grant Read & Send SMS permissions to load your threads and send replies."
     override val grantPermissions = "Grant Access"
     override val smsRationaleTitle = "Why SMS Permissions Are Needed"
-    override val smsRationaleBody = "AI SMS Manager needs SMS and Contacts permissions to work as your messaging & archive hub:"
+    override val smsRationaleBody = "AI SMS Manager asks only for core SMS permissions first. Contacts and Notifications are optional and can be enabled separately in Settings."
     override val smsRationaleReadPoint = "• Read & Receive SMS: Syncs your inbox into the local searchable database."
     override val smsRationaleSendPoint = "• Send SMS: Lets you compose and reply to messages directly with delivery reports."
-    override val smsRationaleContactsPoint = "• Contacts: Displays sender names instead of raw phone numbers."
+    override val smsRationaleContactsPoint = "• Optional (in Settings): Contacts for sender names and Notifications for alerts."
     override val smsPermissionDeniedTitle = "SMS Permission Required"
     override val smsPermissionDeniedBody = "Read or Send SMS access is turned off in Android settings. Open App Settings to enable SMS permissions."
     override val openAppPermissions = "Open App Settings"
@@ -818,6 +858,46 @@ private object EnglishStrings : AppStrings {
     override val telemetryExpand = "Expand monitor"
     override val telemetryCollapse = "Collapse monitor"
     override val telemetryActiveLocalAi = "Local AI Active"
+    override val localAiOffloadLabel = "Auto-Offload Idle Timeout"
+    override val localAiOffloadDesc = "Automatically unload the model from RAM after inactivity and reload on demand."
+    override val localAiOffloadNever = "Off"
+    override val localAiOffloadNowButton = "Offload Now"
+    override val localAiStateLoaded = "Loaded in RAM"
+    override val localAiStateLoading = "Loading..."
+    override val localAiStateOffloaded = "Offloaded (auto-loads when needed)"
+    override val localAiGrantDefaultFolderButton = "Open Downloads/AiSmsModels"
+    override val localAiReinstallScanHint = "On Android 11+, models downloaded by a previous install require granting one-time access to Downloads/AiSmsModels."
+    override val defaultSmsRestrictedTitle = "Restricted by Android Security"
+    override val defaultSmsRestrictedBody = "Android 13–16 blocks sideloaded apps that use sensitive SMS permissions or Notification Access from becoming the default SMS app until you unlock Restricted Settings."
+    override val defaultSmsRestrictedStep1 = "1. Tap \"Open App Settings\" below, tap the 3-dot menu (⋮) in the top-right corner, and select \"Allow restricted settings\" (confirm PIN/fingerprint)."
+    override val defaultSmsRestrictedStep2 = "2. Tap \"Default Apps\", choose \"SMS app\", and select AI SMS Manager."
+    override val defaultSmsRestrictedStep3 = "3. On Samsung/Xiaomi, check Auto Blocker or Security > App permissions if the 3-dot option is hidden."
+    override val defaultSmsRestrictedNote = "Only core SMS permissions are requested first; Contacts and Notifications can be enabled separately in Settings."
+    override val defaultSmsHelpButton = "Why can't I set default SMS? (Fix)"
+    override val openDefaultAppsSettings = "Default Apps"
+    override val retryAction = "Try Again"
+    override val enableContactsOptionalButton = "Allow Contacts (optional)"
+    override val enableNotificationsOptionalButton = "Allow Notifications (optional)"
+    override val forwardMessage = "Forward"
+    override val forwardTitle = "Forward Message"
+    override val forwardSelectRecipient = "Choose conversation or contact"
+    override val forwardManualPhoneHint = "Enter phone number..."
+    override val forwardSendButton = "Forward SMS"
+    override val forwardedToast = "Message forwarded"
+    override val smsSortOrderLabel = "Sort Conversations"
+    override val smsSortUnreadFirst = "Unread first (newest)"
+    override val smsSortNewestFirst = "Date received (newest)"
+    override val smsSortOldestFirst = "Date received (oldest)"
+    override val smsSortNameAsc = "By name (A–Z)"
+    override val filtersButton = "Filters"
+    override val clearAllFilters = "Reset"
+    override val filterUnreadOnly = "Unread only"
+    override val filterWithLinks = "With links"
+    override val notifActionMarkRead = "Mark as read"
+    override val notifActionReply = "Reply"
+    override val notifReplyHint = "Type a reply..."
+    override val notifReplySent = "Reply sent"
+    override val notifReplyFailed = "Failed to send reply"
 }
 
 private object PersianStrings : AppStrings {
@@ -829,14 +909,14 @@ private object PersianStrings : AppStrings {
     override val defaultSmsBannerTitle = "تنظیم به عنوان برنامه پیش‌فرض پیامک"
     override val defaultSmsBannerBody = "برای ارسال، دریافت و گزارش تحویل لحظه‌ای برنامه را پیش‌فرض کنید."
     override val setAsDefaultSms = "پیش‌فرض کن"
-    override val smsPermissionsMissingTitle = "نیاز به دسترسی خواندن و ارسال پیامک"
-    override val smsPermissionsMissingBody = "برای نمایش گفتگوها و ارسال پاسخ، دسترسی پیامک و مخاطبین را تایید کنید."
+    override val smsPermissionsMissingTitle = "نیاز به دسترسی پیامک"
+    override val smsPermissionsMissingBody = "برای نمایش گفتگوها و ارسال پاسخ، فقط مجوزهای اصلی پیامک درخواست می‌شود."
     override val grantPermissions = "اعطای دسترسی"
     override val smsRationaleTitle = "چرا به دسترسی پیامک نیاز داریم؟"
-    override val smsRationaleBody = "مدیریت پیامک هوشمند برای عملکرد کامل به عنوان برنامه پیامک و آرشیو جستجو به این دسترسی‌ها نیاز دارد:"
+    override val smsRationaleBody = "برای کاهش دسترسی‌های اولیه، ابتدا فقط مجوزهای اصلی پیامک درخواست می‌شود. مخاطبین و اعلان‌ها اختیاری هستند و جداگانه در تنظیمات فعال می‌شوند:"
     override val smsRationaleReadPoint = "• خواندن و دریافت پیامک: همگام‌سازی پیامک‌ها در پایگاه داده محلی برای جستجوی فوری."
     override val smsRationaleSendPoint = "• ارسال پیامک: امکان ارسال مستقیم پیامک و دریافت گزارش تحویل."
-    override val smsRationaleContactsPoint = "• مخاطبین: نمایش نام فرستندگان به جای شماره تلفن خام."
+    override val smsRationaleContactsPoint = "• اختیاری (در تنظیمات): مخاطبین برای نام فرستنده و اعلان‌ها برای نمایش هشدار."
     override val smsPermissionDeniedTitle = "دسترسی پیامک مسدود شده است"
     override val smsPermissionDeniedBody = "دسترسی خواندن یا ارسال پیامک در تنظیمات اندروید غیرفعال شده است. برای فعال‌سازی وارد تنظیمات برنامه شوید."
     override val openAppPermissions = "تنظیمات برنامه"
@@ -1227,6 +1307,46 @@ private object PersianStrings : AppStrings {
     override val telemetryExpand = "نمایش گراف‌ها"
     override val telemetryCollapse = "جمع کردن پایشگر"
     override val telemetryActiveLocalAi = "هوش مصنوعی محلی فعال"
+    override val localAiOffloadLabel = "تخلیه خودکار مدل از رم (Offload)"
+    override val localAiOffloadDesc = "پس از مدت بیکاری، مدل از رم خارج می‌شود و در صورت نیاز مجدداً خودکار بارگذاری می‌گردد."
+    override val localAiOffloadNever = "خاموش"
+    override val localAiOffloadNowButton = "تخلیه از رم"
+    override val localAiStateLoaded = "بارگذاری‌شده در رم"
+    override val localAiStateLoading = "در حال بارگذاری..."
+    override val localAiStateOffloaded = "تخلیه‌شده (بارگذاری خودکار هنگام نیاز)"
+    override val localAiGrantDefaultFolderButton = "انتخاب پوشه پیش‌فرض AiSmsModels"
+    override val localAiReinstallScanHint = "در اندروید ۱۱ به بالا، برای شناسایی مدل‌های نصب قبلی در پوشه Downloads/AiSmsModels یک‌بار دسترسی به آن پوشه را تایید کنید."
+    override val defaultSmsRestrictedTitle = "محدودیت امنیتی اندروید"
+    override val defaultSmsRestrictedBody = "در اندروید ۱۳ تا ۱۶، برنامه‌هایی که خارج از گوگل‌پلی نصب می‌شوند و دسترسی پیامک یا خواندن اعلان دارند، تا زمان آزادسازی «تنظیمات محدودشده» نمی‌توانند پیام‌رسان پیش‌فرض شوند."
+    override val defaultSmsRestrictedStep1 = "۱. روی «تنظیمات برنامه» بزنید، از منوی سه‌نقطه (⋮) بالای صفحه گزینه «اجازه به تنظیمات محدودشده» (Allow restricted settings) را بزنید و با اثرانگشت یا رمز تایید کنید."
+    override val defaultSmsRestrictedStep2 = "۲. سپس روی «برنامه‌های پیش‌فرض» بزنید، وارد بخش پیامک (SMS app) شوید و این برنامه را انتخاب کنید."
+    override val defaultSmsRestrictedStep3 = "۳. اگر گزینه سه‌نقطه نمایش داده نمی‌شود، در گوشی‌های سامسونگ «Auto Blocker» یا در شیائومی بخش امنیت/مجوزهای برنامه را بررسی کنید."
+    override val defaultSmsRestrictedNote = "درخواست اولیه فقط شامل مجوزهای اصلی پیامک است؛ مخاطبین و اعلان‌ها را می‌توانید جداگانه در تنظیمات فعال کنید."
+    override val defaultSmsHelpButton = "رفع خطای پیش‌فرض نشدن پیام‌رسان"
+    override val openDefaultAppsSettings = "برنامه‌های پیش‌فرض"
+    override val retryAction = "تلاش مجدد"
+    override val enableContactsOptionalButton = "دسترسی مخاطبین (اختیاری)"
+    override val enableNotificationsOptionalButton = "دسترسی نمایش اعلان (اختیاری)"
+    override val forwardMessage = "فوروارد"
+    override val forwardTitle = "فوروارد پیام"
+    override val forwardSelectRecipient = "انتخاب گفتگو یا مخاطب"
+    override val forwardManualPhoneHint = "شماره تلفن مقصد را وارد کنید..."
+    override val forwardSendButton = "ارسال فوروارد"
+    override val forwardedToast = "پیام فوروارد شد"
+    override val smsSortOrderLabel = "نحوه مرتب‌سازی پیامک‌ها"
+    override val smsSortUnreadFirst = "خوانده‌نشده‌ها اول (جدید به قدیم)"
+    override val smsSortNewestFirst = "تاریخ دریافت (جدید به قدیم)"
+    override val smsSortOldestFirst = "تاریخ دریافت (قدیم به جدید)"
+    override val smsSortNameAsc = "بر اساس نام (الف تا ی)"
+    override val filtersButton = "فیلترها"
+    override val clearAllFilters = "پاک کردن"
+    override val filterUnreadOnly = "فقط خوانده‌نشده"
+    override val filterWithLinks = "دارای لینک"
+    override val notifActionMarkRead = "خوانده شد"
+    override val notifActionReply = "پاسخ سریع"
+    override val notifReplyHint = "پاسخ خود را بنویسید..."
+    override val notifReplySent = "پاسخ ارسال شد"
+    override val notifReplyFailed = "ارسال پاسخ ناموفق بود"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

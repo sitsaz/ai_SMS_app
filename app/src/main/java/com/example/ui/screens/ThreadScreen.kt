@@ -32,6 +32,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -100,7 +101,12 @@ import com.example.data.local.SmsMessage
 import com.example.sms.ReplyWatch
 import com.example.sms.ScheduledSmsItem
 import com.example.sms.ScheduledSmsStatus
+import com.example.core.links.LinkExtractor
+import com.example.data.local.ConversationRow
+import com.example.data.sms.ContactItem
+import com.example.ui.components.ClickableNotificationText
 import com.example.ui.components.DeliveryStatusIndicator
+import com.example.ui.components.ForwardSmsSheet
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.ScheduleSmsDialog
 import com.example.ui.components.ThreadScheduledSmsBanner
@@ -138,7 +144,10 @@ fun ThreadScreen(
     scheduledMessages: List<ScheduledSmsItem> = emptyList(),
     onScheduleSms: (displayName: String, body: String, scheduledAtMs: Long) -> Unit = { _, _, _ -> },
     onCancelScheduledSms: (Long) -> Unit = {},
-    onSendScheduledSmsNow: (Long) -> Unit = {}
+    onSendScheduledSmsNow: (Long) -> Unit = {},
+    conversations: List<ConversationRow> = emptyList(),
+    contacts: List<ContactItem> = emptyList(),
+    onForwardSms: (targetAddress: String, body: String) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -149,10 +158,11 @@ fun ThreadScreen(
 
     var draft by remember { mutableStateOf("") }
     var messagePendingDelete by remember { mutableStateOf<SmsMessage?>(null) }
+    var messagePendingForward by remember { mutableStateOf<SmsMessage?>(null) }
     var showPinnedSheet by remember { mutableStateOf(false) }
     var showThreadAiHistorySheet by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
-    var showQuickReplies by remember { mutableStateOf(true) }
+    var showQuickReplies by remember { mutableStateOf(false) }
     var showQuickReplySheet by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
     var newQuickReplyText by remember { mutableStateOf("") }
@@ -164,8 +174,11 @@ fun ThreadScreen(
     }
 
     var highlightedId by remember(targetMessageId) { mutableLongStateOf(targetMessageId) }
+    val unreadIncomingCount = remember(messages) {
+        messages.count { !it.isOutgoing && !it.isRead }
+    }
 
-    LaunchedEffect(threadId) {
+    LaunchedEffect(threadId, unreadIncomingCount) {
         onMarkRead()
     }
 
@@ -718,10 +731,19 @@ fun ThreadScreen(
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                     SelectionContainer {
-                                        Text(
+                                        ClickableNotificationText(
                                             text = msg.body,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = contentColor
+                                            style = MaterialTheme.typography.bodyLarge.copy(color = contentColor),
+                                            enablePhoneLinks = false,
+                                            onOpenUrl = { url ->
+                                                if (!LinkExtractor.openUrlSafely(context, url)) {
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        strings.notificationOpenFailed,
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
                                         )
                                     }
                                     Spacer(Modifier.height(6.dp))
@@ -767,6 +789,19 @@ fun ThreadScreen(
                                             )
                                         }
                                         IconButton(
+                                            onClick = { messagePendingForward = msg },
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .testTag("forward_sms_${msg.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Forward,
+                                                contentDescription = strings.forwardMessage,
+                                                tint = contentColor.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        IconButton(
                                             onClick = { onTogglePinMessage(msg, !msg.isPinned) },
                                             modifier = Modifier
                                                 .size(24.dp)
@@ -795,6 +830,14 @@ fun ThreadScreen(
                                                 expanded = showBubbleMenu,
                                                 onDismissRequest = { showBubbleMenu = false }
                                             ) {
+                                                DropdownMenuItem(
+                                                    text = { Text(strings.forwardMessage) },
+                                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
+                                                    onClick = {
+                                                        showBubbleMenu = false
+                                                        messagePendingForward = msg
+                                                    }
+                                                )
                                                 DropdownMenuItem(
                                                     text = { Text(strings.copyMessage) },
                                                     leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
@@ -1172,6 +1215,29 @@ fun ThreadScreen(
                 showScheduleDialog = false
             },
             onDismiss = { showScheduleDialog = false }
+        )
+    }
+
+    messagePendingForward?.let { msgToForward ->
+        ForwardSmsSheet(
+            initialBody = msgToForward.body,
+            conversations = conversations,
+            contacts = contacts,
+            strings = strings,
+            onSendForward = { targetAddress, body ->
+                if (!hasSendSmsPermission) {
+                    onRequestSmsPermissions()
+                } else {
+                    onForwardSms(targetAddress, body)
+                    android.widget.Toast.makeText(
+                        context,
+                        strings.forwardedToast,
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    messagePendingForward = null
+                }
+            },
+            onDismiss = { messagePendingForward = null }
         )
     }
 }

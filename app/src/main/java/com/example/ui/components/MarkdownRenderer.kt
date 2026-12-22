@@ -662,20 +662,18 @@ fun ClickableNotificationText(
     text: String,
     style: TextStyle,
     modifier: Modifier = Modifier,
+    enablePhoneLinks: Boolean = true,
     onOpenUrl: (String) -> Unit,
-    onOpenPhone: (String) -> Unit
+    onOpenPhone: (String) -> Unit = {}
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val phoneColor = MaterialTheme.colorScheme.secondary
-    val annotated = remember(text, linkColor, phoneColor) {
+    val annotated = remember(text, linkColor, phoneColor, enablePhoneLinks) {
         buildAnnotatedString {
             append(text)
-            val urlRegex = Regex(
-                """(?i)\b(?:https?://|intent://|tg://|whatsapp://|rubika://|eitaa://|bale://|snapp://|digikala://|divar://|torob://|instagram://|market://|mailto:|tel:|www\.)[^\s<>"'\]\)،؛؟«»]+"""
-            )
+            val urlMatches = LinkExtractor.findUrlMatches(text)
             val urlRanges = mutableListOf<IntRange>()
-            urlRegex.findAll(text).forEach { m ->
-                val cleaned = LinkExtractor.cleanUrl(m.value)
+            urlMatches.forEach { m ->
                 urlRanges.add(m.range)
                 addStyle(
                     SpanStyle(
@@ -686,35 +684,37 @@ fun ClickableNotificationText(
                     m.range.first,
                     m.range.last + 1
                 )
-                addStringAnnotation("URL", cleaned, m.range.first, m.range.last + 1)
+                addStringAnnotation("URL", m.normalizedUrl, m.range.first, m.range.last + 1)
             }
 
-            val phoneRegex = Regex(
-                """(?<!\d)(?:\+?\d[\d\s\-().]{6,16}\d|[۰-۹+][۰-۹\s\-().]{6,16}[۰-۹])(?!\d)"""
-            )
-            phoneRegex.findAll(text).forEach { m ->
-                val rawNum = m.value.trim()
-                val asciiNum = LinkExtractor.toAsciiDigits(rawNum)
-                val digitsOnly = asciiNum.filter { it.isDigit() }
-                if (digitsOnly.length in 7..15 &&
-                    !rawNum.contains('/') &&
-                    !rawNum.contains(':') &&
-                    !rawNum.contains('.') &&
-                    (asciiNum.startsWith("+") || asciiNum.startsWith("0") || digitsOnly.length in 10..12 || rawNum.contains('-'))
-                ) {
-                    val hasOverlap = urlRanges.any { it.first <= m.range.last && m.range.first <= it.last }
-                    if (!hasOverlap) {
-                        val cleaned = if (asciiNum.startsWith("+")) "+$digitsOnly" else digitsOnly
-                        addStyle(
-                            SpanStyle(
-                                color = phoneColor,
-                                textDecoration = TextDecoration.Underline,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            m.range.first,
-                            m.range.last + 1
-                        )
-                        addStringAnnotation("PHONE", cleaned, m.range.first, m.range.last + 1)
+            if (enablePhoneLinks) {
+                val phoneRegex = Regex(
+                    """(?<!\d)(?:\+?\d[\d\s\-().]{6,16}\d|[۰-۹+][۰-۹\s\-().]{6,16}[۰-۹])(?!\d)"""
+                )
+                phoneRegex.findAll(text).forEach { m ->
+                    val rawNum = m.value.trim()
+                    val asciiNum = LinkExtractor.toAsciiDigits(rawNum)
+                    val digitsOnly = asciiNum.filter { it.isDigit() }
+                    if (digitsOnly.length in 7..15 &&
+                        !rawNum.contains('/') &&
+                        !rawNum.contains(':') &&
+                        !rawNum.contains('.') &&
+                        (asciiNum.startsWith("+") || asciiNum.startsWith("0") || digitsOnly.length in 10..12 || rawNum.contains('-'))
+                    ) {
+                        val hasOverlap = urlRanges.any { it.first <= m.range.last && m.range.first <= it.last }
+                        if (!hasOverlap) {
+                            val cleaned = if (asciiNum.startsWith("+")) "+$digitsOnly" else digitsOnly
+                            addStyle(
+                                SpanStyle(
+                                    color = phoneColor,
+                                    textDecoration = TextDecoration.Underline,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                m.range.first,
+                                m.range.last + 1
+                            )
+                            addStringAnnotation("PHONE", cleaned, m.range.first, m.range.last + 1)
+                        }
                     }
                 }
             }
@@ -736,8 +736,10 @@ fun ClickableNotificationText(
                     onOpenUrl(it.item)
                     return@ClickableText
                 }
-                annotated.getStringAnnotations("PHONE", offset, offset).firstOrNull()?.let {
-                    onOpenPhone(it.item)
+                if (enablePhoneLinks) {
+                    annotated.getStringAnnotations("PHONE", offset, offset).firstOrNull()?.let {
+                        onOpenPhone(it.item)
+                    }
                 }
             }
         )

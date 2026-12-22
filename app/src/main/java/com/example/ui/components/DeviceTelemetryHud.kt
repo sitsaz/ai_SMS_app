@@ -59,6 +59,7 @@ import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.core.telemetry.DeviceTelemetrySnapshot
 import com.example.core.telemetry.TelemetryHistoryBuffer
+import com.example.data.ai.local.LocalEngineRuntimeState
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.util.Locale
 
@@ -70,7 +71,8 @@ import java.util.Locale
 @Composable
 fun DeviceTelemetryHud(
     snapshot: DeviceTelemetrySnapshot,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    localEngineState: LocalEngineRuntimeState? = null
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -209,17 +211,48 @@ fun DeviceTelemetryHud(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        val thermalText = TelemetryHistoryBuffer.thermalStatusLabel(thermalStatus, isPersian)
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = thermalColor.copy(alpha = 0.16f)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "${strings.telemetryThermalLabel}: $thermalText",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = thermalColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                            if (localEngineState != null) {
+                                val engLabel = when {
+                                    localEngineState.isLoading -> strings.localAiStateLoading
+                                    localEngineState.isLoaded -> if (isPersian) "مدل در رم" else "In RAM"
+                                    else -> if (isPersian) "تخلیه‌شده" else "Offloaded"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (localEngineState.isLoaded) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    }
+                                ) {
+                                    Text(
+                                        text = engLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (localEngineState.isLoaded) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            val thermalText = TelemetryHistoryBuffer.thermalStatusLabel(thermalStatus, isPersian)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = thermalColor.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "${strings.telemetryThermalLabel}: $thermalText",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = thermalColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
 

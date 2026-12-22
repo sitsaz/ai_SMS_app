@@ -118,6 +118,24 @@ class AppContainer(application: Application) {
             backupManager = backupManager
         )
     }
+    suspend fun autoScanSavedLocalModels(): Int {
+        val current = settingsRepository.getCurrentSettings()
+        val discovered = localModelStorageManager.scanPersistentDownloadsForKnownModels(
+            customTreeUriString = current.customModelFolderUri
+        )
+        if (discovered.isEmpty()) return 0
+        val merged = LocalModelStorageManager.mergeDiscoveredModels(
+            existing = current.installedLocalModels,
+            discovered = discovered
+        )
+        if (merged != current.installedLocalModels) {
+            settingsRepository.saveInstalledLocalModels(merged)
+        }
+        if (current.selectedLocalModelId.isBlank() && merged.isNotEmpty()) {
+            settingsRepository.setSelectedLocalModelId(merged.first().modelId)
+        }
+        return discovered.size
+    }
 }
 
 class AiSmsApplication : Application() {
@@ -131,6 +149,11 @@ class AiSmsApplication : Application() {
         container = AppContainer(this)
         container.smsProviderObserver.registerIfPermitted()
         appScope.launch {
+            runCatching {
+                val settings = container.settingsRepository.getCurrentSettings()
+                container.localLlmRunner.setIdleOffloadMinutes(settings.localAiIdleOffloadMinutes)
+            }
+            runCatching { container.autoScanSavedLocalModels() }
             runCatching { container.backupManager.ensureScheduleMatchesSettings() }
             runCatching { container.replyWatchManager.checkPendingWatchesAndRealert() }
             runCatching { container.scheduledSmsManager.dispatchDueOrReschedule() }

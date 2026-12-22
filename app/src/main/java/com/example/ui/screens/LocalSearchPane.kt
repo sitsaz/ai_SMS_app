@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +95,18 @@ fun LocalSearchPane(
     var showDateDialog by remember { mutableStateOf(false) }
     var showSenderMenu by remember { mutableStateOf(false) }
     var showSavedBadge by remember { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+
+    val activeFilterCount = remember(filterState) {
+        var count = 0
+        if (filterState.sortOrder != SearchSortOrder.NEWEST_FIRST) count++
+        if (filterState.sourceFilter != SearchSourceFilter.ALL) count++
+        if (filterState.directionFilter != SearchDirectionFilter.ALL) count++
+        if (filterState.startMs > 0L) count++
+        if (filterState.senderFilter.isNotBlank()) count++
+        if (filterState.categoryFilter != null) count++
+        count
+    }
 
     LaunchedEffect(searchSavedTick) {
         if (searchSavedTick > 0L) {
@@ -164,15 +178,67 @@ fun LocalSearchPane(
             }
         }
 
-        // Sort + Source + Direction + Date Range filter row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            FilterChip(
+                selected = showFilters || activeFilterCount > 0,
+                onClick = { showFilters = !showFilters },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.FilterList,
+                        contentDescription = strings.filtersButton,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        if (activeFilterCount > 0) {
+                            "${strings.filtersButton} (${DateUtils.formatNumber(activeFilterCount, isPersian)})"
+                        } else {
+                            strings.filtersButton
+                        }
+                    )
+                },
+                modifier = Modifier.testTag("toggle_search_filters_button")
+            )
+            if (activeFilterCount > 0) {
+                AssistChip(
+                    onClick = {
+                        onSortChange(SearchSortOrder.NEWEST_FIRST)
+                        onSourceChange(SearchSourceFilter.ALL)
+                        onDirectionChange(SearchDirectionFilter.ALL)
+                        onCategoryChange(null)
+                        onSenderChange("")
+                        onClearDateRange()
+                    },
+                    label = { Text(strings.clearAllFilters) },
+                    modifier = Modifier.testTag("reset_search_filters_button")
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${DateUtils.formatNumber(results.size, isPersian)} ${strings.resultsCountLabel}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        AnimatedVisibility(visible = showFilters) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Sort + Source + Direction + Date Range filter row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
             Icon(
                 imageVector = Icons.Default.Sort,
                 contentDescription = null,
@@ -343,20 +409,17 @@ fun LocalSearchPane(
                 }
             }
         }
+            }
+        }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "${DateUtils.formatNumber(results.size, isPersian)} ${strings.resultsCountLabel}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (filterState.query.isNotBlank() || filterState.startMs > 0L) {
+        if (filterState.query.isNotBlank() || filterState.startMs > 0L) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 AssistChip(
                     onClick = onSaveSearch,
                     leadingIcon = {

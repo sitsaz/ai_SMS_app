@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -48,6 +49,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,7 +108,8 @@ fun NotificationsScreen(
     onDeleteNotification: (Long) -> Unit,
     onClearAll: () -> Unit,
     onRefreshNotifications: () -> Unit = {},
-    onAskAiAboutNotifications: () -> Unit = {}
+    onAskAiAboutNotifications: () -> Unit = {},
+    onMarkNotificationRead: (Long) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -115,21 +118,38 @@ fun NotificationsScreen(
     val context = LocalContext.current
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = List, 1 = Trends Dashboard
+    var showFilters by remember { mutableStateOf(false) }
     var filterQuery by remember { mutableStateOf("") }
+    var filterUnreadOnly by remember { mutableStateOf(false) }
+    var filterWithLinksOnly by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var copiedKey by remember { mutableStateOf<String?>(null) }
     var detailNotification by remember { mutableStateOf<NotificationItem?>(null) }
     var locallyReadIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
-    val filtered = remember(notifications, filterQuery) {
+    val activeFilterCount = remember(filterQuery, filterUnreadOnly, filterWithLinksOnly) {
+        var c = 0
+        if (filterQuery.isNotBlank()) c++
+        if (filterUnreadOnly) c++
+        if (filterWithLinksOnly) c++
+        c
+    }
+
+    val filtered = remember(notifications, filterQuery, filterUnreadOnly, filterWithLinksOnly, locallyReadIds) {
         val q = filterQuery.trim().lowercase()
-        if (q.isEmpty()) notifications
-        else notifications.filter {
-            it.appName.lowercase().contains(q) ||
-                it.senderOrTitle.lowercase().contains(q) ||
-                it.body.lowercase().contains(q) ||
-                it.subText.lowercase().contains(q) ||
-                it.extractedUrls.lowercase().contains(q)
+        notifications.filter { item ->
+            val matchesQuery = q.isEmpty() ||
+                item.appName.lowercase().contains(q) ||
+                item.senderOrTitle.lowercase().contains(q) ||
+                item.body.lowercase().contains(q) ||
+                item.subText.lowercase().contains(q) ||
+                item.extractedUrls.lowercase().contains(q)
+            val isRead = item.isRead || item.id in locallyReadIds
+            val matchesUnread = !filterUnreadOnly || !isRead
+            val matchesLinks = !filterWithLinksOnly ||
+                item.extractedUrls.isNotBlank() ||
+                LinkExtractor.findUrlMatches(item.body).isNotEmpty()
+            matchesQuery && matchesUnread && matchesLinks
         }
     }
 
@@ -278,25 +298,92 @@ fun NotificationsScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                OutlinedTextField(
-                    value = filterQuery,
-                    onValueChange = { filterQuery = it },
-                    placeholder = { Text(strings.filterAppsHint) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (filterQuery.isNotEmpty()) {
-                            IconButton(onClick = { filterQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = null)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("notifications_filter_input")
-                )
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = showFilters || activeFilterCount > 0,
+                        onClick = { showFilters = !showFilters },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.FilterList,
+                                contentDescription = strings.filtersButton,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                if (activeFilterCount > 0) {
+                                    "${strings.filtersButton} (${com.example.core.localization.DateUtils.formatNumber(activeFilterCount, isPersian)})"
+                                } else {
+                                    strings.filtersButton
+                                }
+                            )
+                        },
+                        modifier = Modifier.testTag("toggle_notif_filters_button")
+                    )
+                    if (activeFilterCount > 0) {
+                        TextButton(
+                            onClick = {
+                                filterQuery = ""
+                                filterUnreadOnly = false
+                                filterWithLinksOnly = false
+                            },
+                            modifier = Modifier.testTag("reset_notif_filters_button")
+                        ) {
+                            Text(strings.clearAllFilters)
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = showFilters) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = filterQuery,
+                            onValueChange = { filterQuery = it },
+                            placeholder = { Text(strings.filterAppsHint) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (filterQuery.isNotEmpty()) {
+                                    IconButton(onClick = { filterQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = null)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("notifications_filter_input")
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = filterUnreadOnly,
+                                onClick = { filterUnreadOnly = !filterUnreadOnly },
+                                label = { Text(strings.filterUnreadOnly) },
+                                modifier = Modifier.testTag("notif_filter_unread_chip")
+                            )
+                            FilterChip(
+                                selected = filterWithLinksOnly,
+                                onClick = { filterWithLinksOnly = !filterWithLinksOnly },
+                                label = { Text(strings.filterWithLinks) },
+                                modifier = Modifier.testTag("notif_filter_links_chip")
+                            )
+                        }
+                    }
+                }
 
                 if (filtered.isEmpty()) {
                     Box(
@@ -390,6 +477,7 @@ fun NotificationsScreen(
                                         }
                                         SwipeToDismissBoxValue.StartToEnd -> {
                                             locallyReadIds = locallyReadIds + notif.id
+                                            onMarkNotificationRead(notif.id)
                                             Toast.makeText(context, strings.swipeMarkedReadToast, Toast.LENGTH_SHORT).show()
                                             false // snap back cleanly after marking read
                                         }

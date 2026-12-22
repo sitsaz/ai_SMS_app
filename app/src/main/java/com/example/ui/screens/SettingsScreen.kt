@@ -110,6 +110,7 @@ import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
 import com.example.data.preferences.SettingsRepository
+import com.example.data.preferences.SmsSortOrder
 import com.example.ui.components.LocalAiSettingsSection
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.ConnectionTestState
@@ -132,6 +133,7 @@ fun SettingsScreen(
     onCalendarPreferenceChange: (CalendarPreference) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onSmsSortOrderChange: (SmsSortOrder) -> Unit = {},
     onCaptureNotificationsChange: (Boolean) -> Unit,
     onSmsNotificationsChange: (Boolean) -> Unit,
     onNotificationPreviewChange: (Boolean) -> Unit,
@@ -148,6 +150,9 @@ fun SettingsScreen(
     onPickSmsRingtone: () -> Unit,
     onOpenSmsChannelSettings: () -> Unit,
     onRequestDefaultSms: () -> Unit,
+    onShowDefaultSmsHelp: () -> Unit = {},
+    onRequestContactsPermission: () -> Unit = {},
+    onRequestNotificationsPermission: () -> Unit = {},
     onOpenNotificationListenerSettings: () -> Unit,
     onSaveAiConfig: (AiProviderType, String, String, String, Int) -> Unit,
     onTestAiConnection: (AiProviderType, String, String, String, Int) -> Unit,
@@ -176,12 +181,16 @@ fun SettingsScreen(
     localModelStatusMessage: String? = null,
     localModelStatusIsError: Boolean = false,
     isTestingLocalModel: Boolean = false,
+    localEngineState: com.example.data.ai.local.LocalEngineRuntimeState = com.example.data.ai.local.LocalEngineRuntimeState(),
     onLocalAiModeChange: (LocalAiMode) -> Unit = {},
+    onIdleOffloadMinutesChange: (Int) -> Unit = {},
+    onOffloadLocalModelNow: () -> Unit = {},
     onSelectLocalModel: (String) -> Unit = {},
     onDownloadLocalModel: (LocalModelSpec) -> Unit = {},
     onCancelLocalModelDownload: () -> Unit = {},
     onDeleteLocalModel: (InstalledLocalModel) -> Unit = {},
     onPickLocalModelFolder: () -> Unit = {},
+    onGrantDefaultLocalModelFolder: () -> Unit = onPickLocalModelFolder,
     onImportLocalModelFile: () -> Unit = {},
     onScanSavedLocalModels: () -> Unit = {},
     onTestLocalModel: () -> Unit = {},
@@ -371,7 +380,71 @@ fun SettingsScreen(
                     }
                 }
 
+                if (!systemStatus.isDefaultSmsApp) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(
+                        onClick = onShowDefaultSmsHelp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("default_sms_help_button")
+                    ) {
+                        Text(strings.defaultSmsHelpButton)
+                    }
+                }
+
+                if (!systemStatus.hasContactsPermission) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onRequestContactsPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_contacts_perm_button")
+                    ) {
+                        Text(strings.enableContactsOptionalButton)
+                    }
+                }
+
+                if (!systemStatus.hasNotificationsPermission) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onRequestNotificationsPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_notifications_perm_button")
+                    ) {
+                        Text(strings.enableNotificationsOptionalButton)
+                    }
+                }
+
                 Spacer(Modifier.height(10.dp))
+
+                Text(
+                    text = strings.smsSortOrderLabel,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val sortChoices = listOf(
+                        SmsSortOrder.UNREAD_FIRST to strings.smsSortUnreadFirst,
+                        SmsSortOrder.NEWEST_FIRST to strings.smsSortNewestFirst,
+                        SmsSortOrder.OLDEST_FIRST to strings.smsSortOldestFirst,
+                        SmsSortOrder.NAME_ASC to strings.smsSortNameAsc
+                    )
+                    sortChoices.forEach { (order, label) ->
+                        FilterChip(
+                            selected = settings.smsSortOrder == order,
+                            onClick = { onSmsSortOrderChange(order) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("sms_sort_${order.name}_chip")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1358,12 +1431,16 @@ fun SettingsScreen(
                 statusMessage = localModelStatusMessage,
                 statusIsError = localModelStatusIsError,
                 isTestingLocalModel = isTestingLocalModel,
+                localEngineState = localEngineState,
                 onModeChange = onLocalAiModeChange,
+                onIdleOffloadMinutesChange = onIdleOffloadMinutesChange,
+                onOffloadNow = onOffloadLocalModelNow,
                 onSelectModel = onSelectLocalModel,
                 onDownloadModel = onDownloadLocalModel,
                 onCancelDownload = onCancelLocalModelDownload,
                 onDeleteModel = onDeleteLocalModel,
                 onPickFolder = onPickLocalModelFolder,
+                onGrantDefaultFolder = onGrantDefaultLocalModelFolder,
                 onImportModelFile = onImportLocalModelFile,
                 onScanSavedModels = onScanSavedLocalModels,
                 onTestLocalModel = onTestLocalModel,

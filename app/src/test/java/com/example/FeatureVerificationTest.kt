@@ -833,4 +833,213 @@ class FeatureVerificationTest {
         assertTrue(en.contains("Amir Abdoli Kamali"))
         assertTrue(en.contains("AI"))
     }
+
+    @Test
+    fun localEngineRuntimeState_computesRemainingIdleOffloadMsCorrectly() {
+        val lastUsed = 1_000_000L
+        // Disabled (0 min) always returns 0
+        assertEquals(
+            0L,
+            com.example.data.ai.local.LocalEngineRuntimeState.computeRemainingOffloadMs(
+                lastUsedAtMs = lastUsed,
+                idleOffloadMinutes = 0,
+                nowMs = lastUsed + 10_000L
+            )
+        )
+        // 5 min idle, 2 min elapsed -> 3 min remaining
+        assertEquals(
+            180_000L,
+            com.example.data.ai.local.LocalEngineRuntimeState.computeRemainingOffloadMs(
+                lastUsedAtMs = lastUsed,
+                idleOffloadMinutes = 5,
+                nowMs = lastUsed + 120_000L
+            )
+        )
+        // 5 min idle, 7 min elapsed -> 0 remaining (due immediately)
+        assertEquals(
+            0L,
+            com.example.data.ai.local.LocalEngineRuntimeState.computeRemainingOffloadMs(
+                lastUsedAtMs = lastUsed,
+                idleOffloadMinutes = 5,
+                nowMs = lastUsed + 420_000L
+            )
+        )
+    }
+
+    @Test
+    fun localModelStorageManager_mergesDiscoveredModelsAndPrefersPersistentContentUri() {
+        val cacheEntry = com.example.data.ai.local.InstalledLocalModel(
+            modelId = "qwen3_0_6b_int4",
+            displayName = "Qwen3 0.6B",
+            fileName = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            contentUri = "file:///cache/qwen.litertlm",
+            filePath = "/cache/qwen.litertlm",
+            storageLabel = "Cache/qwen.litertlm",
+            sizeBytes = 340_000_000L,
+            persistsAfterUninstall = false
+        )
+        val safEntry = com.example.data.ai.local.InstalledLocalModel(
+            modelId = "qwen3_0_6b_int4",
+            displayName = "Qwen3 0.6B",
+            fileName = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            contentUri = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FAiSmsModels/document/qwen",
+            filePath = "",
+            storageLabel = "Download/AiSmsModels/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            sizeBytes = 340_000_000L,
+            persistsAfterUninstall = true
+        )
+        val extraEntry = com.example.data.ai.local.InstalledLocalModel(
+            modelId = "qwen2_5_0_5b_q8",
+            displayName = "Qwen2.5 0.5B",
+            fileName = "Qwen2.5-0.5B.litertlm",
+            contentUri = "content://media/external/downloads/99",
+            storageLabel = "Download/AiSmsModels/Qwen2.5-0.5B.litertlm",
+            sizeBytes = 500_000_000L,
+            persistsAfterUninstall = true
+        )
+        val merged = com.example.data.ai.local.LocalModelStorageManager.mergeDiscoveredModels(
+            existing = listOf(cacheEntry),
+            discovered = listOf(safEntry, extraEntry)
+        )
+        assertEquals(2, merged.size)
+        val qwen = merged.first { it.modelId == "qwen3_0_6b_int4" }
+        assertTrue(qwen.persistsAfterUninstall)
+        assertTrue(qwen.contentUri.startsWith("content://"))
+        assertEquals("/cache/qwen.litertlm", qwen.filePath)
+        assertTrue(com.example.data.ai.local.LocalModelStorageManager.isSupportedModelFileName("model.LITERTLM"))
+        assertTrue(com.example.data.ai.local.LocalModelStorageManager.isSupportedModelFileName("gemma.task"))
+        assertFalse(com.example.data.ai.local.LocalModelStorageManager.isSupportedModelFileName("notes.txt"))
+    }
+
+    @Test
+    fun androidCompat_coreSmsPermissionsAreMinimalAndDefaultAppsIntentIsSafe() {
+        val core = com.example.core.compat.AndroidCompat.requiredCoreSmsPermissions().toSet()
+        assertEquals(
+            setOf(
+                android.Manifest.permission.READ_SMS,
+                android.Manifest.permission.SEND_SMS,
+                android.Manifest.permission.RECEIVE_SMS
+            ),
+            core
+        )
+        assertFalse(core.contains(android.Manifest.permission.READ_CONTACTS))
+        assertFalse(core.contains("android.permission.POST_NOTIFICATIONS"))
+
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val fallbackIntent = com.example.core.compat.AndroidCompat.createDefaultAppsSettingsIntent(ctx)
+        assertTrue(
+            fallbackIntent.action == android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS ||
+                fallbackIntent.action == android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+        )
+    }
+
+    @Test
+    fun sortConversations_supportsUnreadFirstDefaultNewestOldestNameAndPinnedTop() {
+        val rows = listOf(
+            com.example.data.local.ConversationRow(
+                id = 101L,
+                threadId = 1L,
+                address = "+989120000001",
+                normalizedAddress = "9120000001",
+                contactName = "Zara",
+                body = "Newest read",
+                timestamp = 3_000L,
+                isOutgoing = false,
+                deliveryStatus = "NONE",
+                unreadCount = 0,
+                isPinned = false
+            ),
+            com.example.data.local.ConversationRow(
+                id = 102L,
+                threadId = 2L,
+                address = "+989120000002",
+                normalizedAddress = "9120000002",
+                contactName = "Ali",
+                body = "Older unread",
+                timestamp = 1_500L,
+                isOutgoing = false,
+                deliveryStatus = "NONE",
+                unreadCount = 2,
+                isPinned = false
+            ),
+            com.example.data.local.ConversationRow(
+                id = 103L,
+                threadId = 3L,
+                address = "+989120000003",
+                normalizedAddress = "9120000003",
+                contactName = "Mina",
+                body = "Middle unread",
+                timestamp = 2_000L,
+                isOutgoing = false,
+                deliveryStatus = "NONE",
+                unreadCount = 1,
+                isPinned = false
+            ),
+            com.example.data.local.ConversationRow(
+                id = 104L,
+                threadId = 4L,
+                address = "+989120000004",
+                normalizedAddress = "9120000004",
+                contactName = "Babak",
+                body = "Pinned oldest read",
+                timestamp = 500L,
+                isOutgoing = false,
+                deliveryStatus = "NONE",
+                unreadCount = 0,
+                isPinned = true
+            )
+        )
+
+        assertEquals(
+            com.example.data.preferences.SmsSortOrder.UNREAD_FIRST,
+            com.example.data.preferences.AppSettings().smsSortOrder
+        )
+        assertFalse(com.example.data.preferences.AppSettings().autoCopyOtp)
+
+        assertEquals(
+            listOf(4L, 3L, 2L, 1L),
+            com.example.ui.viewmodel.MainViewModel.sortConversations(
+                rows,
+                com.example.data.preferences.SmsSortOrder.UNREAD_FIRST
+            ).map { it.threadId }
+        )
+        assertEquals(
+            listOf(4L, 1L, 3L, 2L),
+            com.example.ui.viewmodel.MainViewModel.sortConversations(
+                rows,
+                com.example.data.preferences.SmsSortOrder.NEWEST_FIRST
+            ).map { it.threadId }
+        )
+        assertEquals(
+            listOf(4L, 2L, 3L, 1L),
+            com.example.ui.viewmodel.MainViewModel.sortConversations(
+                rows,
+                com.example.data.preferences.SmsSortOrder.OLDEST_FIRST
+            ).map { it.threadId }
+        )
+        assertEquals(
+            listOf(4L, 2L, 3L, 1L),
+            com.example.ui.viewmodel.MainViewModel.sortConversations(
+                rows,
+                com.example.data.preferences.SmsSortOrder.NAME_ASC
+            ).map { it.threadId }
+        )
+    }
+
+    @Test
+    fun linkExtractor_findUrlMatchesHandlesBareDomainsAndSkipsEmailsAndNonUrls() {
+        val sample = "Check https://example.com/a, www.test.ir/b, digikala.com/p/123, t.me/channel. " +
+            "Ignore user@example.com, price 3.14, code 12345678, and model.litertlm."
+        val matches = LinkExtractor.findUrlMatches(sample)
+        val urls = matches.map { it.normalizedUrl }
+
+        assertTrue(urls.contains("https://example.com/a"))
+        assertTrue(urls.contains("https://www.test.ir/b"))
+        assertTrue(urls.contains("https://digikala.com/p/123"))
+        assertTrue(urls.contains("https://t.me/channel"))
+        assertFalse(urls.any { it.contains("user@") || it == "https://example.com" })
+        assertFalse(urls.any { it.contains("3.14") })
+        assertFalse(urls.any { it.contains("12345678") })
+        assertFalse(urls.any { it.contains("litertlm") })
+    }
 }

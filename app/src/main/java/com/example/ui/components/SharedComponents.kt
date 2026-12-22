@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -876,3 +877,278 @@ fun CreatorAttributionBanner(
         }
     }
 }
+
+@Composable
+fun DefaultSmsRestrictedDialog(
+    strings: AppStrings,
+    onOpenAppSettings: () -> Unit,
+    onOpenDefaultApps: () -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Security,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = strings.defaultSmsRestrictedTitle,
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = strings.defaultSmsRestrictedBody,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.defaultSmsRestrictedStep1,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = strings.defaultSmsRestrictedStep2,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = strings.defaultSmsRestrictedStep3,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = strings.defaultSmsRestrictedNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onOpenDefaultApps,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_default_apps_button")
+                ) {
+                    Text(strings.openDefaultAppsSettings)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenAppSettings,
+                modifier = Modifier.testTag("open_app_info_restricted_button")
+            ) {
+                Text(strings.openAppPermissions)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag("retry_default_sms_button")
+                ) {
+                    Text(strings.retryAction)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(strings.cancel)
+                }
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ForwardSmsSheet(
+    initialBody: String,
+    conversations: List<com.example.data.local.ConversationRow>,
+    contacts: List<com.example.data.sms.ContactItem>,
+    strings: AppStrings,
+    onSendForward: (targetAddress: String, body: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var editedBody by remember(initialBody) { mutableStateOf(initialBody) }
+    var searchOrNumber by remember { mutableStateOf("") }
+    val cleanInput = searchOrNumber.trim()
+
+    val filteredConversations = remember(conversations, cleanInput) {
+        if (cleanInput.isEmpty()) conversations.take(15)
+        else {
+            val q = cleanInput.lowercase()
+            conversations.filter {
+                (it.contactName?.lowercase()?.contains(q) == true) ||
+                    it.address.lowercase().contains(q)
+            }.take(15)
+        }
+    }
+
+    val filteredContacts = remember(contacts, filteredConversations, cleanInput) {
+        val convAddresses = filteredConversations.map { it.address }.toSet()
+        val base = contacts.filterNot { it.phoneNumber in convAddresses }
+        if (cleanInput.isEmpty()) base.take(20)
+        else {
+            val q = cleanInput.lowercase()
+            base.filter {
+                it.displayName.lowercase().contains(q) ||
+                    it.phoneNumber.lowercase().contains(q)
+            }.take(20)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = strings.forwardTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            OutlinedTextField(
+                value = editedBody,
+                onValueChange = { editedBody = it },
+                maxLines = 4,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("forward_sms_body_input")
+            )
+
+            OutlinedTextField(
+                value = searchOrNumber,
+                onValueChange = { searchOrNumber = it },
+                placeholder = { Text(strings.forwardManualPhoneHint) },
+                singleLine = true,
+                trailingIcon = {
+                    if (searchOrNumber.isNotEmpty()) {
+                        IconButton(onClick = { searchOrNumber = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = strings.cancel)
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("forward_sms_recipient_input")
+            )
+
+            if (cleanInput.any { it.isDigit() } && cleanInput.length >= 3) {
+                Button(
+                    onClick = {
+                        val finalBody = editedBody.trim()
+                        if (finalBody.isNotEmpty()) {
+                            onSendForward(cleanInput, finalBody)
+                        }
+                    },
+                    enabled = editedBody.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("forward_sms_send_manual_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("${strings.forwardSendButton}: $cleanInput")
+                }
+            }
+
+            Text(
+                text = strings.forwardSelectRecipient,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(filteredConversations, key = { "fwd_conv_${it.threadId}" }) { conv ->
+                    val label = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        onClick = {
+                            val finalBody = editedBody.trim()
+                            if (finalBody.isNotEmpty()) {
+                                onSendForward(conv.address, finalBody)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("forward_target_conv_${conv.threadId}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SenderAvatar(label = label, modifier = Modifier.size(36.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (label != conv.address) {
+                                    Text(conv.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.forwardMessage, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                items(filteredContacts, key = { "fwd_contact_${it.contactId}_${it.phoneNumber}" }) { contact ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        onClick = {
+                            val finalBody = editedBody.trim()
+                            if (finalBody.isNotEmpty()) {
+                                onSendForward(contact.phoneNumber, finalBody)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SenderAvatar(label = contact.displayName, modifier = Modifier.size(36.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(contact.phoneNumber, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.forwardMessage, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+

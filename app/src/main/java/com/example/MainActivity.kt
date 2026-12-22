@@ -106,6 +106,7 @@ import com.example.data.archive.ConversationExportFormat
 import com.example.data.search.ArchiveItemSource
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.ClickableNotificationText
+import com.example.ui.components.DefaultSmsRestrictedDialog
 import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.SmsPermissionRationaleDialog
 import com.example.ui.components.SmsPermissionSettingsDialog
@@ -231,6 +232,7 @@ private fun AiSmsManagerRoot(
     val localModelStatusMessage by settingsVm.localModelStatusMessage.collectAsStateWithLifecycle()
     val localModelStatusIsError by settingsVm.localModelStatusIsError.collectAsStateWithLifecycle()
     val isTestingLocalModel by settingsVm.isTestingLocalModel.collectAsStateWithLifecycle()
+    val localEngineState by settingsVm.localEngineState.collectAsStateWithLifecycle()
 
     val showDefaultSmsBanner by mainVm.shouldShowDefaultSmsBanner.collectAsStateWithLifecycle()
     val telemetryMonitor = remember(context) {
@@ -242,6 +244,7 @@ private fun AiSmsManagerRoot(
     var selectedNotificationDetail by remember { mutableStateOf<SearchResultItem?>(null) }
     var showSmsRationaleDialog by remember { mutableStateOf(false) }
     var showSmsSettingsDialog by remember { mutableStateOf(false) }
+    var showDefaultSmsRestrictedDialog by remember { mutableStateOf(false) }
     var hasPromptedSmsPermissionsOnce by remember { mutableStateOf(false) }
     var pendingPkceSession by remember { mutableStateOf<PkceSession?>(null) }
     var pendingFallbackAccountEmail by remember { mutableStateOf<String?>(null) }
@@ -263,10 +266,21 @@ private fun AiSmsManagerRoot(
         }
     }
 
+    val optionalPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        mainVm.refreshSystemStatuses()
+        mainVm.syncAllIfPermitted()
+    }
+
     val defaultSmsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
+        mainVm.refreshSystemStatuses()
         mainVm.syncAllIfPermitted()
+        if (!AndroidCompat.isDefaultSmsApp(context)) {
+            showDefaultSmsRestrictedDialog = true
+        }
     }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
@@ -614,7 +628,7 @@ private fun AiSmsManagerRoot(
     }
 
     val launchSystemPermissionPrompt = {
-        permissionsLauncher.launch(AndroidCompat.requiredMessagingPermissions())
+        permissionsLauncher.launch(AndroidCompat.requiredCoreSmsPermissions())
     }
 
     val requestAllNeededPermissions = {
@@ -629,8 +643,13 @@ private fun AiSmsManagerRoot(
         }
     }
 
-    val requestDefaultSmsRole = {
-        defaultSmsLauncher.launch(AndroidCompat.createDefaultSmsIntent(context))
+    val requestDefaultSmsRole: () -> Unit = {
+        runCatching {
+            defaultSmsLauncher.launch(AndroidCompat.createDefaultSmsIntent(context))
+        }.onFailure {
+            showDefaultSmsRestrictedDialog = true
+        }
+        Unit
     }
 
     val openNotificationAccessSettings = {
@@ -730,7 +749,9 @@ private fun AiSmsManagerRoot(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
-                        }
+                        },
+                        sortOrder = settings.smsSortOrder,
+                        onSortOrderChange = mainVm::setSmsSortOrder
                     )
                 }
 
@@ -844,6 +865,7 @@ private fun AiSmsManagerRoot(
                         onOpenListenerSettings = openNotificationAccessSettings,
                         onOpenAppSettings = { navigateTopTab(SettingsRoute) },
                         onDeleteNotification = mainVm::deleteNotification,
+                        onMarkNotificationRead = mainVm::markNotificationRead,
                         onClearAll = mainVm::clearAllNotifications,
                         onRefreshNotifications = mainVm::refreshNotificationsListener,
                         onAskAiAboutNotifications = {
@@ -936,6 +958,7 @@ private fun AiSmsManagerRoot(
                         onCalendarPreferenceChange = settingsVm::setCalendarPreference,
                         onThemeModeChange = settingsVm::setThemeMode,
                         onDynamicColorChange = settingsVm::setDynamicColor,
+                        onSmsSortOrderChange = settingsVm::setSmsSortOrder,
                         onCaptureNotificationsChange = settingsVm::setCaptureNotifications,
                         onSmsNotificationsChange = settingsVm::setSmsNotificationsEnabled,
                         onNotificationPreviewChange = settingsVm::setShowNotificationPreviewText,
@@ -978,6 +1001,15 @@ private fun AiSmsManagerRoot(
                             )
                         },
                         onRequestDefaultSms = requestDefaultSmsRole,
+                        onShowDefaultSmsHelp = { showDefaultSmsRestrictedDialog = true },
+                        onRequestContactsPermission = {
+                            optionalPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                        },
+                        onRequestNotificationsPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                optionalPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
                         onOpenNotificationListenerSettings = openNotificationAccessSettings,
                         onSaveAiConfig = settingsVm::saveAiConfig,
                         onTestAiConnection = { p, u, m, k, ctx ->
@@ -1064,12 +1096,24 @@ private fun AiSmsManagerRoot(
                         localModelStatusMessage = localModelStatusMessage,
                         localModelStatusIsError = localModelStatusIsError,
                         isTestingLocalModel = isTestingLocalModel,
+                        localEngineState = localEngineState,
                         onLocalAiModeChange = settingsVm::setLocalAiMode,
+                        onIdleOffloadMinutesChange = settingsVm::setLocalAiIdleOffloadMinutes,
+                        onOffloadLocalModelNow = { settingsVm.offloadLocalModelNow(isPersian) },
                         onSelectLocalModel = settingsVm::selectLocalModel,
                         onDownloadLocalModel = settingsVm::downloadLocalModel,
                         onCancelLocalModelDownload = settingsVm::cancelLocalModelDownload,
                         onDeleteLocalModel = { model -> settingsVm.deleteLocalModel(model, isPersian) },
-                        onPickLocalModelFolder = { pickModelFolderLauncher.launch(null) },
+                        onPickLocalModelFolder = {
+                            pickModelFolderLauncher.launch(
+                                com.example.data.ai.local.LocalModelStorageManager.defaultDownloadsFolderInitialUri()
+                            )
+                        },
+                        onGrantDefaultLocalModelFolder = {
+                            pickModelFolderLauncher.launch(
+                                com.example.data.ai.local.LocalModelStorageManager.defaultDownloadsFolderInitialUri()
+                            )
+                        },
                         onImportLocalModelFile = { importLocalModelLauncher.launch(arrayOf("*/*")) },
                         onScanSavedLocalModels = { settingsVm.scanSavedLocalModels(isPersian) },
                         onTestLocalModel = { settingsVm.testLocalModel(isPersian) },
@@ -1105,6 +1149,13 @@ private fun AiSmsManagerRoot(
                             mainVm.setMessagePinned(msg.id, pin)
                         },
                         onDeleteMessage = mainVm::deleteMessage,
+                        conversations = conversations,
+                        contacts = contacts,
+                        onForwardSms = { targetAddress, body ->
+                            mainVm.sendSms(null, targetAddress, body) {
+                                Toast.makeText(context, strings.forwardedToast, Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onSaveContact = { addr ->
                             context.startActivity(mainVm.buildSaveContactIntent(addr))
                         },
@@ -1238,7 +1289,10 @@ private fun AiSmsManagerRoot(
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
-                        DeviceTelemetryHud(snapshot = telemetrySnapshot)
+                        DeviceTelemetryHud(
+                            snapshot = telemetrySnapshot,
+                            localEngineState = localEngineState
+                        )
                     }
                     navHostContent(
                         Modifier
@@ -1331,7 +1385,10 @@ private fun AiSmsManagerRoot(
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
-                        DeviceTelemetryHud(snapshot = telemetrySnapshot)
+                        DeviceTelemetryHud(
+                            snapshot = telemetrySnapshot,
+                            localEngineState = localEngineState
+                        )
                     }
                     navHostContent(
                         Modifier
@@ -1461,6 +1518,25 @@ private fun AiSmsManagerRoot(
                 context.startActivity(AndroidCompat.createAppDetailsSettingsIntent(context))
             },
             onDismiss = { showSmsSettingsDialog = false }
+        )
+    }
+
+    if (showDefaultSmsRestrictedDialog) {
+        DefaultSmsRestrictedDialog(
+            strings = strings,
+            onOpenAppSettings = {
+                showDefaultSmsRestrictedDialog = false
+                context.startActivity(AndroidCompat.createAppDetailsSettingsIntent(context))
+            },
+            onOpenDefaultApps = {
+                showDefaultSmsRestrictedDialog = false
+                context.startActivity(AndroidCompat.createDefaultAppsSettingsIntent(context))
+            },
+            onRetry = {
+                showDefaultSmsRestrictedDialog = false
+                requestDefaultSmsRole()
+            },
+            onDismiss = { showDefaultSmsRestrictedDialog = false }
         )
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material.icons.outlined.PushPin
@@ -48,6 +50,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -90,6 +94,7 @@ import com.example.core.localization.LocalStrings
 import kotlinx.coroutines.launch
 import com.example.data.local.ConversationRow
 import com.example.data.local.DeliveryStatus
+import com.example.data.preferences.SmsSortOrder
 import com.example.data.search.SearchResultItem
 import com.example.data.sms.ContactItem
 import com.example.sms.ReplyWatch
@@ -132,7 +137,9 @@ fun MessagesScreen(
     scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
     onCancelScheduledSms: (Long) -> Unit = {},
     onDeleteScheduledSms: (Long) -> Unit = {},
-    onSendScheduledSmsNow: (Long) -> Unit = {}
+    onSendScheduledSmsNow: (Long) -> Unit = {},
+    sortOrder: SmsSortOrder = SmsSortOrder.UNREAD_FIRST,
+    onSortOrderChange: (SmsSortOrder) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -141,6 +148,7 @@ fun MessagesScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showContactsSheet by remember { mutableStateOf(false) }
     var showScheduledSheet by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var threadActionTarget by remember { mutableStateOf<ConversationRow?>(null) }
     var threadPendingDelete by remember { mutableStateOf<ConversationRow?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
@@ -240,6 +248,52 @@ fun MessagesScreen(
                             )
                         },
                         actions = {
+                            Box {
+                                IconButton(
+                                    onClick = { showSortMenu = true },
+                                    modifier = Modifier.testTag("messages_sort_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapVert,
+                                        contentDescription = strings.smsSortOrderLabel,
+                                        tint = if (sortOrder != SmsSortOrder.UNREAD_FIRST) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    val sortOptions = listOf(
+                                        SmsSortOrder.UNREAD_FIRST to strings.smsSortUnreadFirst,
+                                        SmsSortOrder.NEWEST_FIRST to strings.smsSortNewestFirst,
+                                        SmsSortOrder.OLDEST_FIRST to strings.smsSortOldestFirst,
+                                        SmsSortOrder.NAME_ASC to strings.smsSortNameAsc
+                                    )
+                                    sortOptions.forEach { (option, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                showSortMenu = false
+                                                onSortOrderChange(option)
+                                            },
+                                            leadingIcon = {
+                                                if (sortOrder == option) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("messages_sort_option_${option.name}")
+                                        )
+                                    }
+                                }
+                            }
                             IconButton(
                                 onClick = { onSearchExpandedChange(true) },
                                 modifier = Modifier.testTag("messages_top_search_icon")

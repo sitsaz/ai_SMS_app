@@ -275,6 +275,9 @@ interface NotificationDao {
     @Query("SELECT COUNT(*) FROM notification_items WHERE notificationKey = :key AND timestamp = :timestamp AND body = :body")
     suspend fun countExactMatch(key: String, timestamp: Long, body: String): Int
 
+    @Query("UPDATE notification_items SET isRead = 1 WHERE id = :id")
+    suspend fun markNotificationRead(id: Long)
+
     @Query("UPDATE notification_items SET isRead = 1 WHERE isRead = 0")
     suspend fun markAllNotificationsRead()
 

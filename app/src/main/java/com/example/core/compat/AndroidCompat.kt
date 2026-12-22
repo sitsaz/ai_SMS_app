@@ -40,6 +40,21 @@ object AndroidCompat {
             hasPermission(context, Manifest.permission.RECEIVE_SMS)
     }
 
+    fun hasPostNotificationsPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            true
+        }
+    }
+
+    /** Minimal runtime permission batch required for SMS inbox/sending (keeps initial prompt small). */
+    fun requiredCoreSmsPermissions(): Array<String> = arrayOf(
+        Manifest.permission.READ_SMS,
+        Manifest.permission.SEND_SMS,
+        Manifest.permission.RECEIVE_SMS
+    )
+
     fun requiredMessagingPermissions(): Array<String> {
         val perms = mutableListOf(
             Manifest.permission.READ_SMS,
@@ -73,6 +88,17 @@ object AndroidCompat {
         return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", context.packageName, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun createDefaultAppsSettingsIntent(context: Context): Intent {
+        val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (intent.resolveActivity(context.packageManager) != null) {
+            intent
+        } else {
+            createAppDetailsSettingsIntent(context)
         }
     }
 

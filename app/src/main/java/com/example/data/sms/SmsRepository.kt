@@ -333,14 +333,66 @@ class SmsRepository(
         } else {
             "New SMS message received"
         }
+        val isPersian = settings.language.code.equals("fa", ignoreCase = true) ||
+            settings.resolvedCalendarMode == com.example.core.localization.CalendarMode.JALALI
+
+        val markReadLabel = if (isPersian) "خوانده شد" else "Mark as read"
+        val replyLabel = if (isPersian) "پاسخ سریع" else "Reply"
+        val replyHint = if (isPersian) "پاسخ خود را بنویسید..." else "Type a reply..."
+
+        val markReadIntent = Intent(context, com.example.sms.SmsNotificationActionReceiver::class.java).apply {
+            action = com.example.sms.SmsNotificationActionReceiver.ACTION_MARK_SMS_READ
+            putExtra(com.example.sms.SmsNotificationActionReceiver.EXTRA_THREAD_ID, threadId)
+        }
+        val markReadPi = PendingIntent.getBroadcast(
+            context,
+            (threadId.toInt() * 31) + 1,
+            markReadIntent,
+            AndroidCompat.pendingIntentImmutableFlags()
+        )
+
+        val remoteInput = androidx.core.app.RemoteInput.Builder(
+            com.example.sms.SmsNotificationActionReceiver.KEY_TEXT_REPLY
+        )
+            .setLabel(replyHint)
+            .build()
+
+        val replyIntent = Intent(context, com.example.sms.SmsNotificationActionReceiver::class.java).apply {
+            action = com.example.sms.SmsNotificationActionReceiver.ACTION_REPLY_SMS
+            putExtra(com.example.sms.SmsNotificationActionReceiver.EXTRA_THREAD_ID, threadId)
+            putExtra(com.example.sms.SmsNotificationActionReceiver.EXTRA_ADDRESS, address)
+        }
+        val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val replyPi = PendingIntent.getBroadcast(
+            context,
+            (threadId.toInt() * 31) + 2,
+            replyIntent,
+            replyFlags
+        )
+        val replyAction = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_send,
+            replyLabel,
+            replyPi
+        )
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
+
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(displayBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(displayBody))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pi)
+            .addAction(android.R.drawable.ic_menu_view, markReadLabel, markReadPi)
+            .addAction(replyAction)
 
         if (!settings.showNotificationPreviewText) {
             builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -364,6 +416,11 @@ class SmsRepository(
         manager?.notify(threadId.toInt(), builder.build())
     }
 
+    fun cancelSmsNotification(threadId: Long) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(threadId.toInt())
+    }
+
     suspend fun markThreadRead(threadId: Long) = withContext(Dispatchers.IO) {
         smsDao.markThreadRead(threadId)
         smsThreadDao?.markThreadRead(threadId)
@@ -379,6 +436,7 @@ class SmsRepository(
             }
         }
         replyWatchManager?.onThreadMarkedRead(threadId)
+        cancelSmsNotification(threadId)
     }
 
     suspend fun markAllMessagesRead() = withContext(Dispatchers.IO) {
@@ -396,6 +454,8 @@ class SmsRepository(
             }
         }
         replyWatchManager?.onAllThreadsMarkedRead()
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancelAll()
     }
 
     suspend fun deleteMessage(message: SmsMessage) = withContext(Dispatchers.IO) {
@@ -416,6 +476,7 @@ class SmsRepository(
         smsDao.unpinThread(threadId)
         smsDao.deleteThread(threadId)
         smsThreadDao?.deleteThread(threadId)
+        cancelSmsNotification(threadId)
         if (AndroidCompat.isDefaultSmsApp(context)) {
             runCatching {
                 context.contentResolver.delete(

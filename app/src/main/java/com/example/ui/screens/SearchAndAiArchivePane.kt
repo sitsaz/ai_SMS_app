@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
@@ -130,6 +132,14 @@ fun SearchAndAiArchivePane(
     val calendarMode = LocalCalendarMode.current
     var filterMode by rememberSaveable { mutableStateOf(ArchiveFilterMode.ALL) }
     var filterQuery by rememberSaveable { mutableStateOf("") }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+
+    val activeFilterCount = remember(filterMode, filterQuery) {
+        var c = 0
+        if (filterMode != ArchiveFilterMode.ALL) c++
+        if (filterQuery.isNotBlank()) c++
+        c
+    }
 
     val cleanQuery = filterQuery.trim().lowercase()
 
@@ -168,70 +178,114 @@ fun SearchAndAiArchivePane(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = filterQuery,
-            onValueChange = { filterQuery = it },
-            placeholder = { Text(strings.archiveSearchHint) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (filterQuery.isNotEmpty()) {
-                    IconButton(onClick = { filterQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = strings.closeSearch)
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .testTag("archive_search_input")
-        )
-
-        Spacer(Modifier.height(8.dp))
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
-                selected = filterMode == ArchiveFilterMode.ALL,
-                onClick = { filterMode = ArchiveFilterMode.ALL },
-                label = {
-                    val total = searchHistory.size + aiChatArchive.size
-                    Text("${strings.archiveFilterAll} (${DateUtils.formatNumber(total, isPersian)})")
+                selected = showFilters || activeFilterCount > 0,
+                onClick = { showFilters = !showFilters },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.FilterList,
+                        contentDescription = strings.filtersButton,
+                        modifier = Modifier.size(18.dp)
+                    )
                 },
-                modifier = Modifier.testTag("archive_filter_all")
-            )
-            FilterChip(
-                selected = filterMode == ArchiveFilterMode.SEARCHES,
-                onClick = { filterMode = ArchiveFilterMode.SEARCHES },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 label = {
-                    Text("${strings.archiveFilterSearches} (${DateUtils.formatNumber(searchHistory.size, isPersian)})")
+                    Text(
+                        if (activeFilterCount > 0) {
+                            "${strings.filtersButton} (${DateUtils.formatNumber(activeFilterCount, isPersian)})"
+                        } else {
+                            strings.filtersButton
+                        }
+                    )
                 },
-                modifier = Modifier.testTag("archive_filter_searches")
+                modifier = Modifier.testTag("toggle_archive_filters_button")
             )
-            FilterChip(
-                selected = filterMode == ArchiveFilterMode.AI_CHATS,
-                onClick = { filterMode = ArchiveFilterMode.AI_CHATS },
-                leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = {
-                    Text("${strings.archiveFilterAiChats} (${DateUtils.formatNumber(aiChatArchive.size, isPersian)})")
-                },
-                modifier = Modifier.testTag("archive_filter_ai")
-            )
-            if (searchHistory.isNotEmpty() && filterMode != ArchiveFilterMode.AI_CHATS) {
-                AssistChip(
-                    onClick = onClearSearchHistory,
-                    leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(strings.clearSearchHistory) },
-                    modifier = Modifier.testTag("archive_clear_searches_button")
+            if (activeFilterCount > 0) {
+                TextButton(
+                    onClick = {
+                        filterMode = ArchiveFilterMode.ALL
+                        filterQuery = ""
+                    }
+                ) {
+                    Text(strings.clearAllFilters)
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showFilters) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = filterQuery,
+                    onValueChange = { filterQuery = it },
+                    placeholder = { Text(strings.archiveSearchHint) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (filterQuery.isNotEmpty()) {
+                            IconButton(onClick = { filterQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = strings.closeSearch)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("archive_search_input")
                 )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = filterMode == ArchiveFilterMode.ALL,
+                        onClick = { filterMode = ArchiveFilterMode.ALL },
+                        label = {
+                            val total = searchHistory.size + aiChatArchive.size
+                            Text("${strings.archiveFilterAll} (${DateUtils.formatNumber(total, isPersian)})")
+                        },
+                        modifier = Modifier.testTag("archive_filter_all")
+                    )
+                    FilterChip(
+                        selected = filterMode == ArchiveFilterMode.SEARCHES,
+                        onClick = { filterMode = ArchiveFilterMode.SEARCHES },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text("${strings.archiveFilterSearches} (${DateUtils.formatNumber(searchHistory.size, isPersian)})")
+                        },
+                        modifier = Modifier.testTag("archive_filter_searches")
+                    )
+                    FilterChip(
+                        selected = filterMode == ArchiveFilterMode.AI_CHATS,
+                        onClick = { filterMode = ArchiveFilterMode.AI_CHATS },
+                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text("${strings.archiveFilterAiChats} (${DateUtils.formatNumber(aiChatArchive.size, isPersian)})")
+                        },
+                        modifier = Modifier.testTag("archive_filter_ai")
+                    )
+                    if (searchHistory.isNotEmpty() && filterMode != ArchiveFilterMode.AI_CHATS) {
+                        AssistChip(
+                            onClick = onClearSearchHistory,
+                            leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(strings.clearSearchHistory) },
+                            modifier = Modifier.testTag("archive_clear_searches_button")
+                        )
+                    }
+                }
             }
         }
 

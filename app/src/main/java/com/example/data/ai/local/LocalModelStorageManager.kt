@@ -281,58 +281,319 @@ class LocalModelStorageManager(private val context: Context) {
         deletedAny
     }
 
-    suspend fun scanPersistentDownloadsForKnownModels(): List<InstalledLocalModel> = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext emptyList()
+    suspend fun scanPersistentDownloadsForKnownModels(
+        customTreeUriString: String = ""
+    ): List<InstalledLocalModel> = withContext(Dispatchers.IO) {
         val found = mutableListOf<InstalledLocalModel>()
-        val relPath = "${Environment.DIRECTORY_DOWNLOADS}/${LocalModelCatalog.DOWNLOADS_SUBFOLDER}/"
+
+        // 1. Scan user-selected / previously granted SAF folder (recursive up to depth 2)
+        if (customTreeUriString.isNotBlank()) {
+            val treeUri = runCatching { Uri.parse(customTreeUriString) }.getOrNull()
+            if (treeUri != null) {
+                scanSafTreeRecursive(treeUri, DocumentsContract.getTreeDocumentId(treeUri), 0, found)
+            }
+        }
+
+        // 2. Scan MediaStore.Downloads with tolerant LIKE matching (handles trailing slash differences)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            scanMediaStoreDownloads(found)
+            scanMediaStoreFilesFallback(found)
+        }
+
+        // 3. Direct filesystem check (works on Android 9/10 and ROMs allowing Downloads read access)
+        scanDirectFilesystemDirs(found)
+
+        // 4. Local app cache fallback (survives updates or restored data)
+        scanPrivateCacheDir(found)
+
+        mergeDiscoveredModels(emptyList(), found)
+    }
+
+    private fun scanSafTreeRecursive(
+        treeUri: Uri,
+        parentDocId: String,
+        depth: Int,
+        out: MutableList<InstalledLocalModel>
+    ) {
+        if (depth > 2) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val folderShort = treeUri.lastPathSegment?.substringAfterLast(':').orEmpty().ifBlank { "SAF" }
         runCatching {
             context.contentResolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                childrenUri,
                 arrayOf(
-                    MediaStore.Downloads._ID,
-                    MediaStore.Downloads.DISPLAY_NAME,
-                    MediaStore.Downloads.SIZE
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE
                 ),
-                "${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                arrayOf(relPath),
+                null,
+                null,
                 null
             )?.use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
-                val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
-                val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads.SIZE)
+                val idIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                 while (cursor.moveToNext()) {
+                    val docId = cursor.getString(idIdx).orEmpty()
                     val name = cursor.getString(nameIdx).orEmpty()
-                    if (!name.endsWith(".litertlm", ignoreCase = true) &&
-                        !name.endsWith(".task", ignoreCase = true)
-                    ) continue
-                    val id = cursor.getLong(idIdx)
-                    val size = cursor.getLong(sizeIdx)
-                    val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
-                    val spec = LocalModelCatalog.models.firstOrNull { it.fileName.equals(name, ignoreCase = true) }
-                    val guessedPath = File(
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                        "${LocalModelCatalog.DOWNLOADS_SUBFOLDER}/$name"
-                    ).absolutePath
-                    found.add(
-                        InstalledLocalModel(
-                            modelId = spec?.id ?: "imported_${name.hashCode().toUInt()}",
-                            displayName = spec?.displayName ?: name,
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth < 2 && docId.isNotBlank()) {
+                            scanSafTreeRecursive(treeUri, docId, depth + 1, out)
+                        }
+                        continue
+                    }
+                    if (!isSupportedModelFileName(name)) continue
+                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                    if (size in 1L..1024L) continue
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    out.add(
+                        buildDiscoveredModel(
                             fileName = name,
-                            contentUri = uri.toString(),
-                            filePath = guessedPath,
-                            storageLabel = "Downloads/${LocalModelCatalog.DOWNLOADS_SUBFOLDER}/$name",
+                            contentUri = docUri.toString(),
+                            filePath = "",
+                            storageLabel = "$folderShort/$name",
                             sizeBytes = size,
-                            contextTokens = spec?.contextTokens ?: 2048,
-                            persistsAfterUninstall = true,
-                            isImported = spec == null
+                            persistsAfterUninstall = true
                         )
                     )
                 }
             }
         }
-        found
+    }
+
+    private fun scanMediaStoreDownloads(out: MutableList<InstalledLocalModel>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val subfolderPattern = "%${LocalModelCatalog.DOWNLOADS_SUBFOLDER}%"
+        val projection = arrayOf(
+            MediaStore.Downloads._ID,
+            MediaStore.Downloads.DISPLAY_NAME,
+            MediaStore.Downloads.SIZE,
+            MediaStore.Downloads.RELATIVE_PATH
+        )
+        val queryPlans = listOf(
+            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?" to arrayOf(subfolderPattern),
+            "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? OR ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?" to arrayOf("%.litertlm", "%.task")
+        )
+        for ((selection, args) in queryPlans) {
+            runCatching {
+                context.contentResolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    args,
+                    null
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                    val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(MediaStore.Downloads.SIZE)
+                    val relIdx = cursor.getColumnIndex(MediaStore.Downloads.RELATIVE_PATH)
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameIdx).orEmpty()
+                        if (!isSupportedModelFileName(name)) continue
+                        val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                        if (size in 1L..1024L) continue
+                        val id = cursor.getLong(idIdx)
+                        val rel = if (relIdx >= 0) cursor.getString(relIdx).orEmpty().trimEnd('/') else "Download/${LocalModelCatalog.DOWNLOADS_SUBFOLDER}"
+                        val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
+                        val guessedPath = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                            if (rel.contains(LocalModelCatalog.DOWNLOADS_SUBFOLDER, ignoreCase = true)) {
+                                "${LocalModelCatalog.DOWNLOADS_SUBFOLDER}/$name"
+                            } else {
+                                name
+                            }
+                        ).absolutePath
+                        out.add(
+                            buildDiscoveredModel(
+                                fileName = name,
+                                contentUri = uri.toString(),
+                                filePath = guessedPath,
+                                storageLabel = "$rel/$name",
+                                sizeBytes = size,
+                                persistsAfterUninstall = true
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scanMediaStoreFilesFallback(out: MutableList<InstalledLocalModel>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.RELATIVE_PATH
+        )
+        runCatching {
+            val filesUri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            context.contentResolver.query(
+                filesUri,
+                projection,
+                "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf("%.litertlm", "%.task"),
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                val relIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIdx).orEmpty()
+                    if (!isSupportedModelFileName(name)) continue
+                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                    if (size in 1L..1024L) continue
+                    val id = cursor.getLong(idIdx)
+                    val rel = if (relIdx >= 0) cursor.getString(relIdx).orEmpty().trimEnd('/') else "Downloads"
+                    val uri = ContentUris.withAppendedId(filesUri, id)
+                    out.add(
+                        buildDiscoveredModel(
+                            fileName = name,
+                            contentUri = uri.toString(),
+                            filePath = "",
+                            storageLabel = "$rel/$name",
+                            sizeBytes = size,
+                            persistsAfterUninstall = true
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scanDirectFilesystemDirs(out: MutableList<InstalledLocalModel>) {
+        val publicDownloads = runCatching {
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        }.getOrNull()
+        val candidateDirs = listOfNotNull(
+            publicDownloads?.let { File(it, LocalModelCatalog.DOWNLOADS_SUBFOLDER) to "Downloads/${LocalModelCatalog.DOWNLOADS_SUBFOLDER}" },
+            publicDownloads?.let { it to "Downloads" },
+            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let {
+                File(it, LocalModelCatalog.DOWNLOADS_SUBFOLDER) to "App Downloads/${LocalModelCatalog.DOWNLOADS_SUBFOLDER}"
+            }
+        )
+        for ((dir, labelPrefix) in candidateDirs) {
+            runCatching {
+                val files = dir.listFiles() ?: return@runCatching
+                for (file in files) {
+                    if (!file.isFile || !file.canRead()) continue
+                    if (!isSupportedModelFileName(file.name)) continue
+                    if (file.length() <= 1024L) continue
+                    out.add(
+                        buildDiscoveredModel(
+                            fileName = file.name,
+                            contentUri = Uri.fromFile(file).toString(),
+                            filePath = file.absolutePath,
+                            storageLabel = "$labelPrefix/${file.name}",
+                            sizeBytes = file.length(),
+                            persistsAfterUninstall = labelPrefix.startsWith("Downloads")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scanPrivateCacheDir(out: MutableList<InstalledLocalModel>) {
+        runCatching {
+            val cacheDir = File(context.noBackupFilesDir, "litertlm_cache")
+            val files = cacheDir.listFiles() ?: return@runCatching
+            for (file in files) {
+                if (!file.isFile || !isSupportedModelFileName(file.name)) continue
+                if (file.length() <= 1024L) continue
+                out.add(
+                    buildDiscoveredModel(
+                        fileName = file.name,
+                        contentUri = Uri.fromFile(file).toString(),
+                        filePath = file.absolutePath,
+                        storageLabel = "Cache/${file.name}",
+                        sizeBytes = file.length(),
+                        persistsAfterUninstall = false
+                    )
+                )
+            }
+        }
+    }
+
+    private fun buildDiscoveredModel(
+        fileName: String,
+        contentUri: String,
+        filePath: String,
+        storageLabel: String,
+        sizeBytes: Long,
+        persistsAfterUninstall: Boolean
+    ): InstalledLocalModel {
+        val spec = LocalModelCatalog.models.firstOrNull { it.fileName.equals(fileName, ignoreCase = true) }
+        return InstalledLocalModel(
+            modelId = spec?.id ?: "imported_${fileName.lowercase().hashCode().toUInt()}",
+            displayName = spec?.displayName ?: fileName,
+            fileName = fileName,
+            contentUri = contentUri,
+            filePath = filePath,
+            storageLabel = storageLabel,
+            sizeBytes = sizeBytes,
+            contextTokens = spec?.contextTokens ?: 2048,
+            persistsAfterUninstall = persistsAfterUninstall,
+            isImported = spec == null
+        )
     }
 
     private fun sanitizeFileName(raw: String): String =
         raw.replace(Regex("""[^a-zA-Z0-9._-]"""), "_").ifBlank { "model.litertlm" }
+
+    companion object {
+        fun isSupportedModelFileName(name: String): Boolean =
+            name.endsWith(".litertlm", ignoreCase = true) || name.endsWith(".task", ignoreCase = true)
+
+        fun defaultDownloadsFolderInitialUri(): Uri =
+            Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2F${LocalModelCatalog.DOWNLOADS_SUBFOLDER}")
+
+        fun mergeDiscoveredModels(
+            existing: List<InstalledLocalModel>,
+            discovered: List<InstalledLocalModel>
+        ): List<InstalledLocalModel> {
+            val byKey = LinkedHashMap<String, InstalledLocalModel>()
+            for (item in existing) {
+                byKey[item.fileName.lowercase()] = item
+            }
+            for (candidate in discovered) {
+                val key = candidate.fileName.lowercase()
+                val prev = byKey[key]
+                if (prev == null) {
+                    byKey[key] = candidate
+                } else {
+                    val prevScore = scoreModelEntry(prev)
+                    val candScore = scoreModelEntry(candidate)
+                    byKey[key] = if (candScore >= prevScore) {
+                        candidate.copy(
+                            filePath = candidate.filePath.ifBlank { prev.filePath },
+                            sizeBytes = maxOf(candidate.sizeBytes, prev.sizeBytes),
+                            persistsAfterUninstall = candidate.persistsAfterUninstall || prev.persistsAfterUninstall
+                        )
+                    } else {
+                        prev.copy(
+                            filePath = prev.filePath.ifBlank { candidate.filePath },
+                            sizeBytes = maxOf(prev.sizeBytes, candidate.sizeBytes),
+                            persistsAfterUninstall = prev.persistsAfterUninstall || candidate.persistsAfterUninstall
+                        )
+                    }
+                }
+            }
+            return byKey.values.toList()
+        }
+
+        private fun scoreModelEntry(m: InstalledLocalModel): Int {
+            var s = 0
+            if (m.persistsAfterUninstall) s += 10
+            if (m.contentUri.startsWith("content://")) s += 6
+            if (m.filePath.isNotBlank()) s += 4
+            if (m.sizeBytes > 1024L) s += 2
+            return s
+        }
+    }
 }

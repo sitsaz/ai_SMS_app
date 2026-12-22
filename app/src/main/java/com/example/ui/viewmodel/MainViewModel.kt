@@ -15,6 +15,7 @@ import com.example.data.local.ConversationRow
 import com.example.data.local.NotificationItem
 import com.example.data.local.SmsMessage
 import com.example.data.local.SearchSourceFilter
+import com.example.data.preferences.SmsSortOrder
 import com.example.data.search.SearchResultItem
 import com.example.data.search.toSearchResult
 import com.example.data.sms.ContactItem
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -44,6 +46,7 @@ data class SystemStatusState(
     val hasReadSmsPermission: Boolean = false,
     val hasSendSmsPermission: Boolean = false,
     val hasContactsPermission: Boolean = false,
+    val hasNotificationsPermission: Boolean = true,
     val isDefaultSmsApp: Boolean = false,
     val isNotificationListenerEnabled: Boolean = false
 )
@@ -63,8 +66,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _allowBannerThisSession = MutableStateFlow(false)
     private val _dismissedBannerThisSession = MutableStateFlow(false)
 
-    val conversations: StateFlow<List<ConversationRow>> = smsRepository.observeConversations()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val smsSortOrder: StateFlow<SmsSortOrder> = settingsRepository.settingsFlow
+        .map { it.smsSortOrder }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SmsSortOrder.UNREAD_FIRST)
+
+    val conversations: StateFlow<List<ConversationRow>> = combine(
+        smsRepository.observeConversations(),
+        smsSortOrder
+    ) { list, sortOrder ->
+        sortConversations(list, sortOrder)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val notifications: StateFlow<List<NotificationItem>> = notificationRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -203,6 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hasReadSmsPermission = AndroidCompat.hasReadSmsPermission(ctx),
             hasSendSmsPermission = AndroidCompat.hasSendSmsPermission(ctx),
             hasContactsPermission = AndroidCompat.hasPermission(ctx, Manifest.permission.READ_CONTACTS),
+            hasNotificationsPermission = AndroidCompat.hasPostNotificationsPermission(ctx),
             isDefaultSmsApp = AndroidCompat.isDefaultSmsApp(ctx),
             isNotificationListenerEnabled = AndroidCompat.isNotificationListenerEnabled(ctx)
         )
@@ -286,6 +299,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun markAllMessagesRead() {
         viewModelScope.launch {
             smsRepository.markAllMessagesRead()
+        }
+    }
+
+    fun setSmsSortOrder(order: SmsSortOrder) {
+        viewModelScope.launch {
+            settingsRepository.setSmsSortOrder(order)
+        }
+    }
+
+    fun markNotificationRead(id: Long) {
+        viewModelScope.launch {
+            notificationRepository.markRead(id)
         }
     }
 
@@ -411,5 +436,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .filter { it.length >= 2 }
         if (tokens.isEmpty()) return null
         return tokens.joinToString(" ") { "$it*" }
+    }
+
+    companion object {
+        fun sortConversations(
+            list: List<ConversationRow>,
+            sortOrder: SmsSortOrder
+        ): List<ConversationRow> {
+            val baseComparator = when (sortOrder) {
+                SmsSortOrder.UNREAD_FIRST -> compareByDescending<ConversationRow> { it.isPinned }
+                    .thenByDescending { it.unreadCount > 0 }
+                    .thenByDescending { it.timestamp }
+                SmsSortOrder.NEWEST_FIRST -> compareByDescending<ConversationRow> { it.isPinned }
+                    .thenByDescending { it.timestamp }
+                SmsSortOrder.OLDEST_FIRST -> compareByDescending<ConversationRow> { it.isPinned }
+                    .thenBy { it.timestamp }
+                SmsSortOrder.NAME_ASC -> compareByDescending<ConversationRow> { it.isPinned }
+                    .thenBy {
+                        (it.contactName?.takeIf { name -> name.isNotBlank() } ?: it.address).lowercase()
+                    }
+                    .thenByDescending { it.timestamp }
+            }
+            return list.sortedWith(baseComparator)
+        }
     }
 }

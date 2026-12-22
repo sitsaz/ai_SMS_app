@@ -14,8 +14,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 object LinkExtractor {
 
+    data class UrlMatch(
+        val range: IntRange,
+        val normalizedUrl: String
+    )
+
     private val urlRegex = Regex(
-        """(?i)\b(?:https?://|intent://|tg://|whatsapp://|rubika://|eitaa://|bale://|snapp://|digikala://|divar://|torob://|instagram://|market://|mailto:|tel:|www\.)[^\s<>"'\]\)،؛؟«»]+"""
+        """(?i)(?:https?://|intent://|tg://|whatsapp://|rubika://|eitaa://|bale://|snapp://|digikala://|divar://|torob://|instagram://|market://|mailto:|tel:|www\.)[^\s<>"'\]\)،؛؟«»]+|(?<![@\w/.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|ir|org|net|io|me|co|app|info|biz|ai|gov|edu|shop|store|online|site|xyz|ly|gg|dev|tech|tv|news|blog|club|link|click|cc|be|uk|de|fr|ru|tr|ae)(?::\d{2,5})?(?:/[^\s<>"'\]\)،؛؟«»]*)?(?![\w.-])"""
     )
 
     private val phoneRegex = Regex(
@@ -90,14 +95,35 @@ object LinkExtractor {
                 }
             }
 
-            urlRegex.findAll(rawStr).forEach { match ->
-                val cleaned = cleanUrl(match.value)
-                if (isAllowedUrl(cleaned)) {
-                    found.add(cleaned)
+            findUrlMatches(rawStr).forEach { match ->
+                if (isAllowedUrl(match.normalizedUrl)) {
+                    found.add(match.normalizedUrl)
                 }
             }
         }
         return found.toList()
+    }
+
+    fun findUrlMatches(text: CharSequence): List<UrlMatch> {
+        if (text.isBlank()) return emptyList()
+        val rawStr = text.toString()
+        val results = mutableListOf<UrlMatch>()
+        urlRegex.findAll(rawStr).forEach { match ->
+            var start = match.range.first
+            var endExclusive = match.range.last + 1
+            while (endExclusive > start && rawStr[endExclusive - 1] in charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '،', '؛', '؟', '»', '«')) {
+                endExclusive--
+            }
+            if (endExclusive <= start) return@forEach
+            val snippet = rawStr.substring(start, endExclusive)
+            // Skip email addresses matched as bare domains
+            if (start > 0 && rawStr[start - 1] == '@') return@forEach
+            val cleaned = cleanUrl(snippet)
+            if (isAllowedUrl(cleaned)) {
+                results.add(UrlMatch(range = start until endExclusive, normalizedUrl = cleaned))
+            }
+        }
+        return results
     }
 
     fun extractUrlsFromNotification(
@@ -163,6 +189,8 @@ object LinkExtractor {
     fun cleanUrl(raw: String): String {
         var u = raw.trim().trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '،', '؛', '؟', '»', '«')
         if (u.startsWith("www.", ignoreCase = true)) {
+            u = "https://$u"
+        } else if (u.isNotBlank() && extractScheme(u).isBlank()) {
             u = "https://$u"
         }
         return u

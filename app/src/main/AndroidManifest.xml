@@ -109,6 +109,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".sms.SmsNotificationActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.ACTION_MARK_SMS_READ" />
+                <action android:name="com.example.ACTION_REPLY_SMS" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".sms.RespondViaMessageService"
             android:exported="true"

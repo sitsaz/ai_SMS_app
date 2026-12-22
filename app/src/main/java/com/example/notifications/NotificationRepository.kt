@@ -21,6 +21,8 @@ class NotificationRepository(private val notificationDao: NotificationDao) {
 
     suspend fun deleteById(id: Long) = notificationDao.deleteById(id)
 
+    suspend fun markRead(id: Long) = notificationDao.markNotificationRead(id)
+
     suspend fun markAllRead() = notificationDao.markAllNotificationsRead()
 
     suspend fun purgeExcludedPackages(packages: Set<String>) {

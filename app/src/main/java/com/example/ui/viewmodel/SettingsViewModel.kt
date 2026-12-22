@@ -12,8 +12,10 @@ import com.example.core.localization.CalendarPreference
 import com.example.core.localization.DateUtils
 import com.example.data.ai.local.InstalledLocalModel
 import com.example.data.ai.local.LocalAiMode
+import com.example.data.ai.local.LocalEngineRuntimeState
 import com.example.data.ai.local.LocalModelDownloadState
 import com.example.data.ai.local.LocalModelSpec
+import com.example.data.ai.local.LocalModelStorageManager
 import com.example.data.drive.DriveAccountTokenOutcome
 import com.example.data.drive.DriveBackupFileInfo
 import com.example.data.drive.GoogleDriveAuthHelper
@@ -23,6 +25,7 @@ import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
+import com.example.data.preferences.SmsSortOrder
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -123,6 +126,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val localModelDownloadState: StateFlow<LocalModelDownloadState> =
         container.localModelDownloader.downloadState
 
+    val localEngineState: StateFlow<LocalEngineRuntimeState> =
+        container.localLlmRunner.runtimeState
+
     private val _localModelStatusMessage = MutableStateFlow<String?>(null)
     val localModelStatusMessage: StateFlow<String?> = _localModelStatusMessage.asStateFlow()
 
@@ -152,6 +158,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
+            container.localLlmRunner.setIdleOffloadMinutes(saved.localAiIdleOffloadMinutes)
+            runCatching { container.autoScanSavedLocalModels() }
             refreshLocalBackups()
         }
     }
@@ -170,6 +178,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setDynamicColor(enabled) }
+    }
+
+    fun setSmsSortOrder(order: SmsSortOrder) {
+        viewModelScope.launch { settingsRepo.setSmsSortOrder(order) }
     }
 
     fun setCaptureNotifications(enabled: Boolean) {
@@ -537,41 +549,85 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setLocalAiIdleOffloadMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(0, 120)
+        container.localLlmRunner.setIdleOffloadMinutes(clamped)
+        viewModelScope.launch {
+            settingsRepo.setLocalAiIdleOffloadMinutes(clamped)
+        }
+    }
+
+    fun offloadLocalModelNow(isPersian: Boolean) {
+        viewModelScope.launch {
+            container.localLlmRunner.release()
+            _localModelStatusIsError.value = false
+            _localModelStatusMessage.value = if (isPersian) {
+                "مدل لوکال از حافظه رم تخلیه شد؛ در درخواست بعدی دوباره خودکار بارگذاری می‌شود."
+            } else {
+                "Local model offloaded from RAM. It will auto-reload on demand."
+            }
+        }
+    }
+
     fun setCustomModelFolderUri(uriString: String, isPersian: Boolean) {
         viewModelScope.launch {
             settingsRepo.setCustomModelFolderUri(uriString)
-            _localModelStatusIsError.value = false
-            _localModelStatusMessage.value = if (isPersian) {
-                "پوشه ذخیره‌سازی مدل‌ها تنظیم شد. مدل‌های بعدی در این پوشه ذخیره می‌شوند."
+            val discovered = container.localModelStorageManager.scanPersistentDownloadsForKnownModels(uriString)
+            if (discovered.isNotEmpty()) {
+                val current = settingsRepo.getCurrentSettings()
+                val merged = LocalModelStorageManager.mergeDiscoveredModels(
+                    existing = current.installedLocalModels,
+                    discovered = discovered
+                )
+                settingsRepo.saveInstalledLocalModels(merged)
+                if (current.selectedLocalModelId.isBlank() && merged.isNotEmpty()) {
+                    settingsRepo.setSelectedLocalModelId(merged.first().modelId)
+                }
+                _localModelStatusIsError.value = false
+                _localModelStatusMessage.value = if (isPersian) {
+                    "پوشه تنظیم شد و ${discovered.size} مدل موجود شناسایی و فعال شد."
+                } else {
+                    "Folder connected! Found ${discovered.size} saved model(s)."
+                }
             } else {
-                "Custom model folder saved. New downloads will be stored there."
+                _localModelStatusIsError.value = false
+                _localModelStatusMessage.value = if (isPersian) {
+                    "پوشه ذخیره‌سازی مدل‌ها تنظیم شد. در این پوشه فعلاً فایل .litertlm یافت نشد."
+                } else {
+                    "Model folder saved. No .litertlm or .task files found in it yet."
+                }
             }
         }
     }
 
     fun scanSavedLocalModels(isPersian: Boolean) {
         viewModelScope.launch {
-            val discovered = container.localModelStorageManager.scanPersistentDownloadsForKnownModels()
+            val current = settingsRepo.getCurrentSettings()
+            val discovered = container.localModelStorageManager.scanPersistentDownloadsForKnownModels(
+                customTreeUriString = current.customModelFolderUri
+            )
             if (discovered.isEmpty()) {
                 _localModelStatusIsError.value = false
                 _localModelStatusMessage.value = if (isPersian) {
-                    "مدل ذخیره‌شده‌ای در پوشه Downloads/AiSmsModels یافت نشد."
+                    "مدلی شناسایی نشد. اگر مدل در نصب قبلی دانلود شده، روی «انتخاب پوشه پیش‌فرض AiSmsModels» بزنید و یک‌بار دسترسی را تایید کنید."
                 } else {
-                    "No saved models found in Downloads/AiSmsModels."
+                    "No models found. If downloaded by a previous install on Android 11+, tap 'Open Downloads/AiSmsModels' to grant one-time access."
                 }
                 return@launch
             }
-            val current = settingsRepo.getCurrentSettings()
-            val merged = (current.installedLocalModels + discovered).distinctBy { it.modelId }
+            val merged = LocalModelStorageManager.mergeDiscoveredModels(
+                existing = current.installedLocalModels,
+                discovered = discovered
+            )
             settingsRepo.saveInstalledLocalModels(merged)
-            if (current.selectedLocalModelId.isBlank()) {
-                settingsRepo.setSelectedLocalModelId(discovered.first().modelId)
+            if (current.selectedLocalModelId.isBlank() && merged.isNotEmpty()) {
+                settingsRepo.setSelectedLocalModelId(merged.first().modelId)
             }
             _localModelStatusIsError.value = false
             _localModelStatusMessage.value = if (isPersian) {
-                "${discovered.size} مدل ذخیره‌شده شناسایی شد."
+                "${discovered.size} مدل ذخیره‌شده شناسایی و در لیست فعال شد."
             } else {
-                "Found ${discovered.size} saved model(s)."
+                "Found and listed ${discovered.size} saved model(s)."
             }
         }
     }

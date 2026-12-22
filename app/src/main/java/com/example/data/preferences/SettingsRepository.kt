@@ -34,6 +34,13 @@ private val Context.appSettingsDataStore: DataStore<Preferences> by preferencesD
     name = "ai_sms_settings"
 )
 
+enum class SmsSortOrder {
+    UNREAD_FIRST,
+    NEWEST_FIRST,
+    OLDEST_FIRST,
+    NAME_ASC
+}
+
 data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
     val calendarPreference: CalendarPreference = CalendarPreference.AUTO,
@@ -70,7 +77,8 @@ data class AppSettings(
     val lastDriveBackupMs: Long = 0L,
     val quickReplyTemplates: List<String> = emptyList(),
     val hasCustomQuickReplies: Boolean = false,
-    val autoCopyOtp: Boolean = true,
+    val autoCopyOtp: Boolean = false,
+    val smsSortOrder: SmsSortOrder = SmsSortOrder.UNREAD_FIRST,
     val blockedNotificationPackages: Set<String> = emptySet(),
     val blockedNotificationKeywords: Set<String> = emptySet(),
     val replyWatches: List<ReplyWatch> = emptyList(),
@@ -81,6 +89,7 @@ data class AppSettings(
     val selectedLocalModelId: String = "",
     val installedLocalModels: List<InstalledLocalModel> = emptyList(),
     val customModelFolderUri: String = "",
+    val localAiIdleOffloadMinutes: Int = 5,
     val scheduledSmsList: List<ScheduledSmsItem> = emptyList()
 ) {
     val activeLocalModel: InstalledLocalModel?
@@ -142,6 +151,7 @@ class SettingsRepository(private val context: Context) {
         val LAST_DRIVE_BACKUP_MS = longPreferencesKey("last_drive_backup_ms")
         val QUICK_REPLY_TEMPLATES_JSON = stringPreferencesKey("quick_reply_templates_json")
         val HAS_CUSTOM_QUICK_REPLIES = booleanPreferencesKey("has_custom_quick_replies")
+        val SMS_SORT_ORDER = stringPreferencesKey("sms_sort_order")
         val AUTO_COPY_OTP = booleanPreferencesKey("auto_copy_otp")
         val BLOCKED_NOTIF_PACKAGES_JSON = stringPreferencesKey("blocked_notif_packages_json")
         val BLOCKED_NOTIF_KEYWORDS_JSON = stringPreferencesKey("blocked_notif_keywords_json")
@@ -153,6 +163,7 @@ class SettingsRepository(private val context: Context) {
         val SELECTED_LOCAL_MODEL_ID = stringPreferencesKey("selected_local_model_id")
         val INSTALLED_LOCAL_MODELS_JSON = stringPreferencesKey("installed_local_models_json")
         val CUSTOM_MODEL_FOLDER_URI = stringPreferencesKey("custom_model_folder_uri")
+        val LOCAL_AI_IDLE_OFFLOAD_MINUTES = intPreferencesKey("local_ai_idle_offload_minutes")
         val SCHEDULED_SMS_JSON = stringPreferencesKey("scheduled_sms_json")
     }
 
@@ -218,7 +229,10 @@ class SettingsRepository(private val context: Context) {
             lastDriveBackupMs = prefs[Keys.LAST_DRIVE_BACKUP_MS] ?: 0L,
             quickReplyTemplates = decodeQuickReplies(prefs[Keys.QUICK_REPLY_TEMPLATES_JSON].orEmpty()),
             hasCustomQuickReplies = prefs[Keys.HAS_CUSTOM_QUICK_REPLIES] ?: false,
-            autoCopyOtp = prefs[Keys.AUTO_COPY_OTP] ?: true,
+            autoCopyOtp = prefs[Keys.AUTO_COPY_OTP] ?: false,
+            smsSortOrder = runCatching {
+                SmsSortOrder.valueOf(prefs[Keys.SMS_SORT_ORDER] ?: SmsSortOrder.UNREAD_FIRST.name)
+            }.getOrDefault(SmsSortOrder.UNREAD_FIRST),
             blockedNotificationPackages = decodeQuickReplies(prefs[Keys.BLOCKED_NOTIF_PACKAGES_JSON].orEmpty()).toSet(),
             blockedNotificationKeywords = decodeQuickReplies(prefs[Keys.BLOCKED_NOTIF_KEYWORDS_JSON].orEmpty()).toSet(),
             replyWatches = ReplyWatchCodec.decode(prefs[Keys.REPLY_WATCHES_JSON].orEmpty()),
@@ -231,6 +245,7 @@ class SettingsRepository(private val context: Context) {
             selectedLocalModelId = prefs[Keys.SELECTED_LOCAL_MODEL_ID].orEmpty(),
             installedLocalModels = InstalledLocalModelCodec.decode(prefs[Keys.INSTALLED_LOCAL_MODELS_JSON].orEmpty()),
             customModelFolderUri = prefs[Keys.CUSTOM_MODEL_FOLDER_URI].orEmpty(),
+            localAiIdleOffloadMinutes = (prefs[Keys.LOCAL_AI_IDLE_OFFLOAD_MINUTES] ?: 5).coerceIn(0, 120),
             scheduledSmsList = ScheduledSmsCodec.decode(prefs[Keys.SCHEDULED_SMS_JSON].orEmpty())
         )
     }
@@ -359,6 +374,12 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setSmsSortOrder(order: SmsSortOrder) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.SMS_SORT_ORDER] = order.name
+        }
+    }
+
     suspend fun saveBlockedNotificationPackages(packages: Set<String>) {
         val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
         val json = JSONArray().apply { cleaned.forEach { put(it) } }.toString()
@@ -418,6 +439,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCustomModelFolderUri(uriString: String) {
         context.appSettingsDataStore.edit { prefs ->
             prefs[Keys.CUSTOM_MODEL_FOLDER_URI] = uriString.trim()
+        }
+    }
+
+    suspend fun setLocalAiIdleOffloadMinutes(minutes: Int) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.LOCAL_AI_IDLE_OFFLOAD_MINUTES] = minutes.coerceIn(0, 120)
         }
     }
 
