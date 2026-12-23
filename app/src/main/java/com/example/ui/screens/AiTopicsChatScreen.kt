@@ -90,6 +90,7 @@ import com.example.data.local.ArchiveRangePreset
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.BilingualDateRangeDialog
 import com.example.ui.components.MarkdownText
+import com.example.ui.components.ScrollToBottomButton
 import com.example.ui.components.SearchResultCard
 import com.example.ui.components.XmlPreviewDialog
 import com.example.ui.viewmodel.AiChatDisplayMessage
@@ -595,6 +596,13 @@ fun AiTopicsChatPane(
                         }
                     }
                 }
+                ScrollToBottomButton(
+                    listState = listState,
+                    testTag = "aitopics_scroll_bottom",
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 10.dp)
+                )
             }
         }
 

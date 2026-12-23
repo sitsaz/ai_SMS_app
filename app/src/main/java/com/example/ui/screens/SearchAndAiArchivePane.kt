@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -81,6 +82,7 @@ import com.example.data.local.SearchSourceFilter
 import com.example.data.ai.XmlArchiveBuilder
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.MarkdownText
+import com.example.ui.components.ScrollToBottomButton
 import com.example.ui.components.SearchResultCard
 import com.example.ui.components.TextHighlighter
 import com.example.ui.viewmodel.AiChatArchiveEntry
@@ -133,6 +135,7 @@ fun SearchAndAiArchivePane(
     var filterMode by rememberSaveable { mutableStateOf(ArchiveFilterMode.ALL) }
     var filterQuery by rememberSaveable { mutableStateOf("") }
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     val activeFilterCount = remember(filterMode, filterQuery) {
         var c = 0
@@ -317,7 +320,9 @@ fun SearchAndAiArchivePane(
                 }
             }
         } else {
+            Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -351,6 +356,14 @@ fun SearchAndAiArchivePane(
                     }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
+            }
+            ScrollToBottomButton(
+                listState = listState,
+                testTag = "archive_scroll_bottom",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+            )
             }
         }
     }

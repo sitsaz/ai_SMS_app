@@ -1042,4 +1042,107 @@ class FeatureVerificationTest {
         assertFalse(urls.any { it.contains("12345678") })
         assertFalse(urls.any { it.contains("litertlm") })
     }
+
+    @Test
+    fun webHostUtils_validatesPortPinUrlsQueryParamsAndHttpParsing() {
+        assertTrue(com.example.core.webhost.WebHostUtils.isValidPort(4040))
+        assertTrue(com.example.core.webhost.WebHostUtils.isValidPort(1024))
+        assertTrue(com.example.core.webhost.WebHostUtils.isValidPort(65535))
+        assertFalse(com.example.core.webhost.WebHostUtils.isValidPort(80))
+        assertFalse(com.example.core.webhost.WebHostUtils.isValidPort(70000))
+
+        assertTrue(com.example.core.webhost.WebHostUtils.isValidPin("123456"))
+        assertFalse(com.example.core.webhost.WebHostUtils.isValidPin("12"))
+        val pin = com.example.core.webhost.WebHostUtils.generateSecurePin(6)
+        assertEquals(6, pin.length)
+        assertTrue(pin.all { it.isDigit() })
+
+        assertTrue(com.example.core.webhost.WebHostUtils.constantTimeEquals("987654", "987654"))
+        assertFalse(com.example.core.webhost.WebHostUtils.constantTimeEquals("987654", "987655"))
+
+        val lanUrls = com.example.core.webhost.WebHostUtils.buildAccessUrls(
+            port = 4040,
+            allowLan = true,
+            lanIps = listOf("192.168.1.42")
+        )
+        assertEquals(listOf("http://192.168.1.42:4040", "http://127.0.0.1:4040"), lanUrls)
+
+        val localOnly = com.example.core.webhost.WebHostUtils.buildAccessUrls(
+            port = 4040,
+            allowLan = false,
+            lanIps = listOf("192.168.1.42")
+        )
+        assertEquals(listOf("http://127.0.0.1:4040"), localOnly)
+
+        val params = com.example.core.webhost.WebHostUtils.parseQueryParams("q=%D8%B3%D9%84%D8%A7%D9%85&sort=UNREAD_FIRST")
+        assertEquals("سلام", params["q"])
+        assertEquals("UNREAD_FIRST", params["sort"])
+
+        val jsonBody = """{"pin":"123456","text":"سلام"}"""
+        val bodyBytes = jsonBody.toByteArray(Charsets.UTF_8)
+        val rawHttp = (
+            "POST /api/sms/send?draft=1 HTTP/1.1\r\n" +
+                "Host: 192.168.1.42:4040\r\n" +
+                "Authorization: Bearer abc123\r\n" +
+                "Content-Type: application/json\r\n" +
+                "Content-Length: ${bodyBytes.size}\r\n\r\n" +
+                jsonBody
+            ).toByteArray(Charsets.UTF_8)
+        val req = com.example.core.webhost.WebHostUtils.parseHttpRequest(
+            input = java.io.ByteArrayInputStream(rawHttp),
+            clientIp = "192.168.1.10"
+        )!!
+        assertEquals("POST", req.method)
+        assertEquals("/api/sms/send", req.path)
+        assertEquals("1", req.queryParams["draft"])
+        assertEquals("abc123", req.bearerToken())
+        assertEquals(jsonBody, req.body)
+
+        val oversized = (
+            "POST /api/sms/send HTTP/1.1\r\n" +
+                "Content-Length: ${com.example.core.webhost.WebHostUtils.MAX_BODY_BYTES + 1}\r\n\r\n"
+            ).toByteArray(Charsets.UTF_8)
+        assertThrows(IllegalArgumentException::class.java) {
+            com.example.core.webhost.WebHostUtils.parseHttpRequest(
+                input = java.io.ByteArrayInputStream(oversized),
+                clientIp = "192.168.1.10"
+            )
+        }
+    }
+
+    @Test
+    fun webHostAuthManager_enforcesPinLockoutSessionTtlPinChangeAndLogout() {
+        val mgr = com.example.core.webhost.WebHostAuthManager(
+            sessionTtlMs = 60_000L,
+            maxFailuresBeforeLockout = 5,
+            lockoutDurationMs = 30_000L
+        )
+        mgr.configurePin("246810")
+        val t0 = 1_000_000L
+
+        assertNull(mgr.verifyPinAndCreateSession("000000", "10.0.0.2", t0))
+        val token = mgr.verifyPinAndCreateSession("246810", "10.0.0.2", t0 + 100L)
+        assertTrue(!token.isNullOrBlank())
+        assertTrue(mgr.isValidSession(token, t0 + 1_000L))
+        assertFalse(mgr.isValidSession(token, t0 + 61_000L))
+
+        // Logout revokes token
+        mgr.revokeSession(token)
+        assertFalse(mgr.isValidSession(token, t0 + 1_000L))
+
+        // Changing PIN invalidates existing sessions
+        val token2 = mgr.verifyPinAndCreateSession("246810", "10.0.0.3", t0 + 2_000L)
+        assertTrue(mgr.isValidSession(token2, t0 + 2_500L))
+        mgr.configurePin("135790")
+        assertFalse(mgr.isValidSession(token2, t0 + 2_500L))
+
+        // 5 failures lock out client IP for 30s
+        repeat(5) { i ->
+            assertNull(mgr.verifyPinAndCreateSession("wrong", "10.0.0.9", t0 + i * 100L))
+        }
+        assertTrue(mgr.isLockedOut("10.0.0.9", t0 + 5_000L))
+        assertNull(mgr.verifyPinAndCreateSession("135790", "10.0.0.9", t0 + 5_000L))
+        assertFalse(mgr.isLockedOut("10.0.0.9", t0 + 35_000L))
+        assertTrue(!mgr.verifyPinAndCreateSession("135790", "10.0.0.9", t0 + 35_000L).isNullOrBlank())
+    }
 }

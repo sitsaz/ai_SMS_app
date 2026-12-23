@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -104,6 +105,7 @@ import com.example.ui.components.ContactsPickerSheet
 import com.example.ui.components.CreatorAttributionBanner
 import com.example.ui.components.DeliveryStatusIndicator
 import com.example.ui.components.ScheduledSmsBottomSheet
+import com.example.ui.components.ScrollToBottomButton
 import com.example.ui.components.SearchResultCard
 import com.example.ui.components.SenderAvatar
 import com.example.ui.viewmodel.SystemStatusState
@@ -153,6 +155,8 @@ fun MessagesScreen(
     var threadPendingDelete by remember { mutableStateOf<ConversationRow?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val conversationsListState = rememberLazyListState()
+    val searchListState = rememberLazyListState()
     val hasUnread = remember(conversations) { conversations.any { it.unreadCount > 0 } }
     val pendingScheduledCount = remember(scheduledSmsList) {
         scheduledSmsList.count { it.status == ScheduledSmsStatus.PENDING }
@@ -384,10 +388,14 @@ fun MessagesScreen(
         }
     ) { innerPadding ->
         if (isSearchExpanded && searchQuery.isNotBlank()) {
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+            ) {
+            LazyColumn(
+                state = searchListState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -444,11 +452,23 @@ fun MessagesScreen(
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
+            ScrollToBottomButton(
+                listState = searchListState,
+                testTag = "messages_search_scroll_bottom",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+            )
+            }
         } else {
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+            ) {
+            LazyColumn(
+                state = conversationsListState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -683,6 +703,14 @@ fun MessagesScreen(
                     }
                 }
                 item { Spacer(Modifier.height(72.dp)) }
+            }
+            ScrollToBottomButton(
+                listState = conversationsListState,
+                testTag = "messages_scroll_bottom",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+            )
             }
         }
     }

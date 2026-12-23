@@ -10,6 +10,9 @@ import com.example.core.localization.AppLanguage
 import com.example.core.localization.CalendarMode
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.DateUtils
+import com.example.core.webhost.LocalWebHostService
+import com.example.core.webhost.WebHostStatus
+import com.example.core.webhost.WebHostUtils
 import com.example.data.ai.local.InstalledLocalModel
 import com.example.data.ai.local.LocalAiMode
 import com.example.data.ai.local.LocalEngineRuntimeState
@@ -129,6 +132,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val localEngineState: StateFlow<LocalEngineRuntimeState> =
         container.localLlmRunner.runtimeState
 
+    val webHostStatus: StateFlow<WebHostStatus> =
+        container.localWebHostServer.status
+
     private val _localModelStatusMessage = MutableStateFlow<String?>(null)
     val localModelStatusMessage: StateFlow<String?> = _localModelStatusMessage.asStateFlow()
 
@@ -159,6 +165,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             container.localLlmRunner.setIdleOffloadMinutes(saved.localAiIdleOffloadMinutes)
+            if (!WebHostUtils.isValidPin(saved.webHostPin)) {
+                settingsRepo.setWebHostPin(WebHostUtils.generateSecurePin(6))
+            }
             runCatching { container.autoScanSavedLocalModels() }
             refreshLocalBackups()
         }
@@ -1084,6 +1093,57 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setLocalDriveMessage(message: String, isError: Boolean = false) {
         _driveState.update { it.copy(statusMessage = message, isError = isError) }
+    }
+
+    // Local Web Host server controls
+    fun setWebHostPort(port: Int) {
+        if (!WebHostUtils.isValidPort(port)) return
+        viewModelScope.launch {
+            settingsRepo.setWebHostPort(port)
+        }
+    }
+
+    fun setWebHostPin(pin: String) {
+        val clean = pin.trim()
+        if (!WebHostUtils.isValidPin(clean)) return
+        viewModelScope.launch {
+            settingsRepo.setWebHostPin(clean)
+            container.localWebHostServer.updatePin(clean)
+        }
+    }
+
+    fun regenerateWebHostPin() {
+        val generated = WebHostUtils.generateSecurePin(6)
+        viewModelScope.launch {
+            settingsRepo.setWebHostPin(generated)
+            container.localWebHostServer.updatePin(generated)
+        }
+    }
+
+    fun setWebHostAllowLan(allow: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setWebHostAllowLan(allow)
+        }
+    }
+
+    fun toggleWebHostServer(enable: Boolean, port: Int, allowLan: Boolean, pin: String) {
+        val app = getApplication<Application>()
+        if (!enable) {
+            LocalWebHostService.stop(app)
+            return
+        }
+        val validPort = if (WebHostUtils.isValidPort(port)) port else 4040
+        viewModelScope.launch {
+            val resolvedPin = if (WebHostUtils.isValidPin(pin)) {
+                pin.trim()
+            } else {
+                WebHostUtils.generateSecurePin(6)
+            }
+            settingsRepo.setWebHostPort(validPort)
+            settingsRepo.setWebHostAllowLan(allowLan)
+            settingsRepo.setWebHostPin(resolvedPin)
+            LocalWebHostService.start(app, validPort, allowLan, resolvedPin)
+        }
     }
 
     private suspend fun resolveActiveDriveToken(): String {

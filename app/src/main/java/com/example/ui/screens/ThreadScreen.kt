@@ -109,6 +109,7 @@ import com.example.ui.components.DeliveryStatusIndicator
 import com.example.ui.components.ForwardSmsSheet
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.ScheduleSmsDialog
+import com.example.ui.components.ScrollToBottomButton
 import com.example.ui.components.ThreadScheduledSmsBanner
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
@@ -678,11 +679,14 @@ fun ThreadScreen(
                     )
                 }
             } else {
-                LazyColumn(
-                    state = listState,
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -877,6 +881,14 @@ fun ThreadScreen(
                             }
                         }
                     }
+                }
+                ScrollToBottomButton(
+                    listState = listState,
+                    testTag = "thread_scroll_bottom",
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 10.dp)
+                )
                 }
             }
         }

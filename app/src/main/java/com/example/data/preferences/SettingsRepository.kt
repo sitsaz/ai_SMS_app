@@ -90,7 +90,10 @@ data class AppSettings(
     val installedLocalModels: List<InstalledLocalModel> = emptyList(),
     val customModelFolderUri: String = "",
     val localAiIdleOffloadMinutes: Int = 5,
-    val scheduledSmsList: List<ScheduledSmsItem> = emptyList()
+    val scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
+    val webHostPort: Int = 4040,
+    val webHostPin: String = "",
+    val webHostAllowLan: Boolean = true
 ) {
     val activeLocalModel: InstalledLocalModel?
         get() = installedLocalModels.firstOrNull { it.modelId == selectedLocalModelId }
@@ -165,6 +168,9 @@ class SettingsRepository(private val context: Context) {
         val CUSTOM_MODEL_FOLDER_URI = stringPreferencesKey("custom_model_folder_uri")
         val LOCAL_AI_IDLE_OFFLOAD_MINUTES = intPreferencesKey("local_ai_idle_offload_minutes")
         val SCHEDULED_SMS_JSON = stringPreferencesKey("scheduled_sms_json")
+        val WEB_HOST_PORT = intPreferencesKey("web_host_port")
+        val WEB_HOST_PIN_ENC = stringPreferencesKey("web_host_pin_enc")
+        val WEB_HOST_ALLOW_LAN = booleanPreferencesKey("web_host_allow_lan")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appSettingsDataStore.data.map { prefs ->
@@ -192,6 +198,9 @@ class SettingsRepository(private val context: Context) {
 
         val encDriveRefresh = prefs[Keys.DRIVE_REFRESH_TOKEN_ENC].orEmpty()
         val decryptedDriveRefresh = if (encDriveRefresh.isNotEmpty()) KeystoreCrypto.decrypt(encDriveRefresh) else ""
+
+        val encWebPin = prefs[Keys.WEB_HOST_PIN_ENC].orEmpty()
+        val decryptedWebPin = if (encWebPin.isNotEmpty()) KeystoreCrypto.decrypt(encWebPin) else ""
 
         AppSettings(
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
@@ -246,7 +255,10 @@ class SettingsRepository(private val context: Context) {
             installedLocalModels = InstalledLocalModelCodec.decode(prefs[Keys.INSTALLED_LOCAL_MODELS_JSON].orEmpty()),
             customModelFolderUri = prefs[Keys.CUSTOM_MODEL_FOLDER_URI].orEmpty(),
             localAiIdleOffloadMinutes = (prefs[Keys.LOCAL_AI_IDLE_OFFLOAD_MINUTES] ?: 5).coerceIn(0, 120),
-            scheduledSmsList = ScheduledSmsCodec.decode(prefs[Keys.SCHEDULED_SMS_JSON].orEmpty())
+            scheduledSmsList = ScheduledSmsCodec.decode(prefs[Keys.SCHEDULED_SMS_JSON].orEmpty()),
+            webHostPort = (prefs[Keys.WEB_HOST_PORT] ?: 4040).coerceIn(1024, 65535),
+            webHostPin = decryptedWebPin,
+            webHostAllowLan = prefs[Keys.WEB_HOST_ALLOW_LAN] ?: true
         )
     }
 
@@ -452,6 +464,26 @@ class SettingsRepository(private val context: Context) {
         val encoded = ScheduledSmsCodec.encode(items)
         context.appSettingsDataStore.edit { prefs ->
             prefs[Keys.SCHEDULED_SMS_JSON] = encoded
+        }
+    }
+
+    suspend fun setWebHostPort(port: Int) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.WEB_HOST_PORT] = port.coerceIn(1024, 65535)
+        }
+    }
+
+    suspend fun setWebHostPin(pin: String) {
+        val clean = pin.trim().take(24)
+        val encrypted = if (clean.isNotEmpty()) KeystoreCrypto.encrypt(clean) else ""
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.WEB_HOST_PIN_ENC] = encrypted
+        }
+    }
+
+    suspend fun setWebHostAllowLan(allowLan: Boolean) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.WEB_HOST_ALLOW_LAN] = allowLan
         }
     }
 

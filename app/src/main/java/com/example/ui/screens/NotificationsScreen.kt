@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +94,7 @@ import com.example.data.local.NotificationItem
 import com.example.notifications.NotificationCategoryClassifier
 import com.example.ui.components.ClickableNotificationText
 import com.example.ui.components.NotificationTrendsDashboard
+import com.example.ui.components.ScrollToBottomButton
 import com.example.ui.components.SenderAvatar
 import com.example.ui.components.categoryColor
 import com.example.ui.components.categoryDisplayName
@@ -126,6 +128,7 @@ fun NotificationsScreen(
     var copiedKey by remember { mutableStateOf<String?>(null) }
     var detailNotification by remember { mutableStateOf<NotificationItem?>(null) }
     var locallyReadIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val listState = rememberLazyListState()
 
     val activeFilterCount = remember(filterQuery, filterUnreadOnly, filterWithLinksOnly) {
         var c = 0
@@ -419,7 +422,9 @@ fun NotificationsScreen(
                         }
                     }
                 } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -855,6 +860,14 @@ fun NotificationsScreen(
                             }
                         }
                         item { Spacer(Modifier.height(16.dp)) }
+                    }
+                    ScrollToBottomButton(
+                        listState = listState,
+                        testTag = "notifications_scroll_bottom",
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
+                    )
                     }
                 }
             }

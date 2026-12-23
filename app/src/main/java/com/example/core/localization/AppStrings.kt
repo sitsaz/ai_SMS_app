@@ -449,6 +449,29 @@ interface AppStrings {
     val notifReplyHint: String
     val notifReplySent: String
     val notifReplyFailed: String
+    val scrollToBottom: String
+    val sectionWebHost: String
+    val webHostSubtitle: String
+    val webHostEnableToggle: String
+    val webHostStatusRunning: String
+    val webHostStatusStopped: String
+    val webHostPortLabel: String
+    val webHostPortError: String
+    val webHostPinLabel: String
+    val webHostPinHint: String
+    val webHostRegeneratePin: String
+    val webHostAllowLanToggle: String
+    val webHostAllowLanSubtitle: String
+    val webHostUrlLabel: String
+    val webHostCopyUrl: String
+    val webHostOpenBrowser: String
+    val webHostUrlCopiedToast: String
+    val webHostPinCopiedToast: String
+    val webHostSecurityNote: String
+    val webHostFutureNote: String
+    val webHostStopAction: String
+    val webHostNotificationTitle: String
+    val webHostActiveConnections: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -898,6 +921,29 @@ private object EnglishStrings : AppStrings {
     override val notifReplyHint = "Type a reply..."
     override val notifReplySent = "Reply sent"
     override val notifReplyFailed = "Failed to send reply"
+    override val scrollToBottom = "Scroll to bottom"
+    override val sectionWebHost = "Local Web Host (Web Access)"
+    override val webHostSubtitle = "Host the full app on your local Wi-Fi (e.g. 192.168.1.x:4040) so you can use all features from any browser."
+    override val webHostEnableToggle = "Run Local Web Server"
+    override val webHostStatusRunning = "Running"
+    override val webHostStatusStopped = "Stopped"
+    override val webHostPortLabel = "Port"
+    override val webHostPortError = "Enter a valid port (1024–65535)"
+    override val webHostPinLabel = "Access PIN"
+    override val webHostPinHint = "4–24 characters"
+    override val webHostRegeneratePin = "New PIN"
+    override val webHostAllowLanToggle = "Allow Local Wi-Fi (LAN)"
+    override val webHostAllowLanSubtitle = "When off, only this phone (127.0.0.1) can access the web panel."
+    override val webHostUrlLabel = "Web Address"
+    override val webHostCopyUrl = "Copy URL"
+    override val webHostOpenBrowser = "Open"
+    override val webHostUrlCopiedToast = "Web URL copied"
+    override val webHostPinCopiedToast = "Access PIN copied"
+    override val webHostSecurityNote = "Every browser must sign in with this PIN. Sessions stay in memory only and reset when stopped."
+    override val webHostFutureNote = "Expandable API foundation — ready for future remote features."
+    override val webHostStopAction = "Stop"
+    override val webHostNotificationTitle = "Local Web Host is running"
+    override val webHostActiveConnections = "Active requests"
 }
 
 private object PersianStrings : AppStrings {
@@ -1347,6 +1393,29 @@ private object PersianStrings : AppStrings {
     override val notifReplyHint = "پاسخ خود را بنویسید..."
     override val notifReplySent = "پاسخ ارسال شد"
     override val notifReplyFailed = "ارسال پاسخ ناموفق بود"
+    override val scrollToBottom = "رفتن به انتهای لیست"
+    override val sectionWebHost = "هاست لوکال (دسترسی تحت وب)"
+    override val webHostSubtitle = "راه‌اندازی سرور وب داخلی روی شبکه وای‌فای (مثلاً 192.168.1.x:4040) تا تمام قابلیت‌های برنامه از طریق مرورگر در دسترس باشد."
+    override val webHostEnableToggle = "فعال‌سازی هاست لوکال"
+    override val webHostStatusRunning = "در حال اجرا"
+    override val webHostStatusStopped = "متوقف"
+    override val webHostPortLabel = "پورت (Port)"
+    override val webHostPortError = "پورت معتبر بین ۱۰۲۴ تا ۶۵۵۳۵ وارد کنید"
+    override val webHostPinLabel = "رمز ورود (PIN)"
+    override val webHostPinHint = "۴ تا ۲۴ کاراکتر"
+    override val webHostRegeneratePin = "رمز جدید"
+    override val webHostAllowLanToggle = "دسترسی از شبکه وای‌فای (LAN)"
+    override val webHostAllowLanSubtitle = "در صورت غیرفعال بودن، فقط از همین گوشی (127.0.0.1) قابل دسترسی است."
+    override val webHostUrlLabel = "آدرس تحت وب"
+    override val webHostCopyUrl = "کپی آدرس"
+    override val webHostOpenBrowser = "باز کردن"
+    override val webHostUrlCopiedToast = "آدرس وب کپی شد"
+    override val webHostPinCopiedToast = "رمز ورود کپی شد"
+    override val webHostSecurityNote = "ورود از مرورگر نیازمند این رمز است. نشست‌ها فقط در حافظه رم نگهداری می‌شوند و با توقف سرور پاک می‌گردند."
+    override val webHostFutureNote = "زیرساخت API توسعه‌پذیر برای قابلیت‌های آینده."
+    override val webHostStopAction = "توقف"
+    override val webHostNotificationTitle = "هاست لوکال در حال اجرا است"
+    override val webHostActiveConnections = "درخواست‌های فعال"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

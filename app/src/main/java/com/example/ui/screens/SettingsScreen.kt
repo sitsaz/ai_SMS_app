@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -111,7 +112,10 @@ import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
 import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SmsSortOrder
+import com.example.core.webhost.WebHostStatus
 import com.example.ui.components.LocalAiSettingsSection
+import com.example.ui.components.LocalWebHostSettingsSection
+import com.example.ui.components.ScrollToBottomScrollButton
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.ConnectionTestState
 import com.example.ui.viewmodel.DriveBackupUiState
@@ -195,7 +199,13 @@ fun SettingsScreen(
     onScanSavedLocalModels: () -> Unit = {},
     onTestLocalModel: () -> Unit = {},
     onStopLocalModelTest: () -> Unit = {},
-    onDismissLocalModelStatus: () -> Unit = {}
+    onDismissLocalModelStatus: () -> Unit = {},
+    webHostStatus: WebHostStatus = WebHostStatus(),
+    onToggleWebHost: (Boolean, Int, Boolean, String) -> Unit = { _, _, _, _ -> },
+    onWebHostPortChange: (Int) -> Unit = {},
+    onWebHostPinChange: (String) -> Unit = {},
+    onRegenerateWebHostPin: () -> Unit = {},
+    onWebHostAllowLanChange: (Boolean) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -269,11 +279,16 @@ fun SettingsScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        val scrollState = rememberScrollState()
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -2047,6 +2062,19 @@ fun SettingsScreen(
                 }
             }
 
+            // Local Web Host
+            LocalWebHostSettingsSection(
+                webHostStatus = webHostStatus,
+                savedPort = settings.webHostPort,
+                savedPin = settings.webHostPin,
+                savedAllowLan = settings.webHostAllowLan,
+                onToggleServer = onToggleWebHost,
+                onSavePort = onWebHostPortChange,
+                onSavePin = onWebHostPinChange,
+                onRegeneratePin = onRegenerateWebHostPin,
+                onSaveAllowLan = onWebHostAllowLanChange
+            )
+
             // 7. About / Release Version Info
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -2069,6 +2097,15 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(24.dp))
+        }
+
+        ScrollToBottomScrollButton(
+            scrollState = scrollState,
+            testTag = "settings_scroll_bottom",
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+        )
         }
     }
 }

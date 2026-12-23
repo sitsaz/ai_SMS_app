@@ -233,6 +233,7 @@ private fun AiSmsManagerRoot(
     val localModelStatusIsError by settingsVm.localModelStatusIsError.collectAsStateWithLifecycle()
     val isTestingLocalModel by settingsVm.isTestingLocalModel.collectAsStateWithLifecycle()
     val localEngineState by settingsVm.localEngineState.collectAsStateWithLifecycle()
+    val webHostStatus by settingsVm.webHostStatus.collectAsStateWithLifecycle()
 
     val showDefaultSmsBanner by mainVm.shouldShowDefaultSmsBanner.collectAsStateWithLifecycle()
     val telemetryMonitor = remember(context) {
@@ -1118,7 +1119,13 @@ private fun AiSmsManagerRoot(
                         onScanSavedLocalModels = { settingsVm.scanSavedLocalModels(isPersian) },
                         onTestLocalModel = { settingsVm.testLocalModel(isPersian) },
                         onStopLocalModelTest = { settingsVm.stopLocalModelTest(isPersian) },
-                        onDismissLocalModelStatus = settingsVm::dismissLocalModelStatus
+                        onDismissLocalModelStatus = settingsVm::dismissLocalModelStatus,
+                        webHostStatus = webHostStatus,
+                        onToggleWebHost = settingsVm::toggleWebHostServer,
+                        onWebHostPortChange = settingsVm::setWebHostPort,
+                        onWebHostPinChange = settingsVm::setWebHostPin,
+                        onRegenerateWebHostPin = settingsVm::regenerateWebHostPin,
+                        onWebHostAllowLanChange = settingsVm::setWebHostAllowLan
                     )
                 }
 

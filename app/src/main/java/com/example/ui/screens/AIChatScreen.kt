@@ -94,6 +94,7 @@ import com.example.data.local.ConversationRow
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.BilingualDateRangeDialog
 import com.example.ui.components.MarkdownText
+import com.example.ui.components.ScrollToBottomButton
 import com.example.ui.components.SearchResultCard
 import com.example.ui.components.SenderAvatar
 import com.example.ui.components.XmlPreviewDialog
@@ -772,6 +773,13 @@ fun AIChatScreen(
                             }
                         }
                     }
+                    ScrollToBottomButton(
+                        listState = listState,
+                        testTag = "aichat_scroll_bottom",
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 10.dp, bottom = 10.dp)
+                    )
                 }
             }
 

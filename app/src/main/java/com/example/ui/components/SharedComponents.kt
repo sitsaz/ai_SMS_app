@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Remove
@@ -54,10 +55,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,12 +80,14 @@ import com.example.core.localization.CalendarMode
 import com.example.core.localization.DateFormatter
 import com.example.core.localization.DateUtils
 import com.example.core.localization.LocalCalendarMode
+import com.example.core.localization.LocalStrings
 import com.example.data.ai.XmlArchiveBuildResult
 import com.example.data.local.DeliveryStatus
 import com.example.data.search.ArchiveItemSource
 import com.example.data.search.SearchResultItem
 import com.example.data.sms.ContactItem
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.launch
 
 @Composable
 fun SenderAvatar(
@@ -1151,4 +1156,117 @@ fun ForwardSmsSheet(
     }
 }
 
+@Composable
+fun ScrollToBottomButton(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    modifier: Modifier = Modifier,
+    testTag: String = "scroll_to_bottom_button"
+) {
+    val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val canScrollForward by remember(listState) {
+        androidx.compose.runtime.derivedStateOf { listState.canScrollForward }
+    }
+    var visible by remember { mutableStateOf(false) }
 
+    LaunchedEffect(listState.isScrollInProgress, canScrollForward) {
+        if (!canScrollForward) {
+            visible = false
+        } else if (listState.isScrollInProgress) {
+            visible = true
+        } else if (visible) {
+            kotlinx.coroutines.delay(1_800L)
+            visible = false
+        }
+    }
+
+    ScrollToBottomPill(
+        visible = visible && canScrollForward,
+        contentDescription = strings.scrollToBottom,
+        testTag = testTag,
+        modifier = modifier,
+        onClick = {
+            scope.launch {
+                val last = listState.layoutInfo.totalItemsCount - 1
+                if (last >= 0) {
+                    listState.animateScrollToItem(last)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun ScrollToBottomScrollButton(
+    scrollState: androidx.compose.foundation.ScrollState,
+    modifier: Modifier = Modifier,
+    testTag: String = "scroll_to_bottom_button"
+) {
+    val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val canScrollForward by remember(scrollState) {
+        androidx.compose.runtime.derivedStateOf { scrollState.canScrollForward }
+    }
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scrollState.isScrollInProgress, canScrollForward) {
+        if (!canScrollForward) {
+            visible = false
+        } else if (scrollState.isScrollInProgress) {
+            visible = true
+        } else if (visible) {
+            kotlinx.coroutines.delay(1_800L)
+            visible = false
+        }
+    }
+
+    ScrollToBottomPill(
+        visible = visible && canScrollForward,
+        contentDescription = strings.scrollToBottom,
+        testTag = testTag,
+        modifier = modifier,
+        onClick = {
+            scope.launch {
+                scrollState.animateScrollTo(scrollState.maxValue)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ScrollToBottomPill(
+    visible: Boolean,
+    contentDescription: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.78f),
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.78f),
+        modifier = modifier
+    ) {
+        androidx.compose.material3.IconButton(
+            onClick = onClick,
+            modifier = Modifier.testTag(testTag)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                shadowElevation = 4.dp,
+                tonalElevation = 3.dp,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
+                        contentDescription = contentDescription,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}

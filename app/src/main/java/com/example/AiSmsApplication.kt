@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import com.example.core.telemetry.DeviceTelemetryMonitor
+import com.example.core.webhost.LocalWebHostServer
 import com.example.data.ai.AiSearchClient
 import com.example.data.ai.DynamicAiRetrofitProvider
 import com.example.data.ai.XmlArchiveBuilder
@@ -101,6 +102,9 @@ class AppContainer(application: Application) {
     }
     val deviceTelemetryMonitor: DeviceTelemetryMonitor by lazy {
         DeviceTelemetryMonitor(application)
+    }
+    val localWebHostServer: LocalWebHostServer by lazy {
+        LocalWebHostServer(application, this)
     }
     val googleDriveBackupManager: GoogleDriveBackupManager by lazy {
         GoogleDriveBackupManager(database.smsDao(), database.notificationDao())
