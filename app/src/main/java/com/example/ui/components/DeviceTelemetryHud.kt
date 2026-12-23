@@ -25,12 +25,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Eject
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,7 +75,8 @@ import java.util.Locale
 fun DeviceTelemetryHud(
     snapshot: DeviceTelemetrySnapshot,
     modifier: Modifier = Modifier,
-    localEngineState: LocalEngineRuntimeState? = null
+    localEngineState: LocalEngineRuntimeState? = null,
+    onOffloadModelNow: (() -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -178,6 +182,27 @@ fun DeviceTelemetryHud(
                             text = "${DateUtils.formatNumber(batteryPct, isPersian)}%",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (onOffloadModelNow != null) {
+                    val isModelLoaded = localEngineState?.isLoaded == true
+                    val isModelBusy = localEngineState?.isLoading == true
+                    IconButton(
+                        onClick = onOffloadModelNow,
+                        enabled = isModelLoaded && !isModelBusy,
+                        modifier = Modifier.testTag("telemetry_hud_offload_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Eject,
+                            contentDescription = strings.localAiOffloadNowButton,
+                            tint = if (isModelLoaded) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            },
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -330,6 +355,33 @@ fun DeviceTelemetryHud(
                         chartHeightDp = 42,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (onOffloadModelNow != null) {
+                        val isLoaded = localEngineState?.isLoaded == true
+                        FilledTonalButton(
+                            onClick = onOffloadModelNow,
+                            enabled = isLoaded && localEngineState?.isLoading != true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("telemetry_hud_expanded_offload_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Eject,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isLoaded) {
+                                    strings.localAiOffloadNowButton
+                                } else {
+                                    strings.localAiStateOffloaded
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

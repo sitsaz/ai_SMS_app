@@ -116,7 +116,6 @@ import com.example.data.preferences.SmsSortOrder
 import com.example.core.telemetry.DeviceTelemetrySnapshot
 import com.example.core.webhost.WebHostStatus
 import com.example.ui.components.CreatorAttributionBanner
-import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.LocalAiSettingsSection
 import com.example.ui.components.LocalWebHostSettingsSection
 import com.example.ui.components.ScrollToBottomScrollButton
@@ -1456,12 +1455,6 @@ fun SettingsScreen(
             }
 
             // 4b. Offline Local AI Models (Persian / LiteRT-LM / Persistent Storage)
-            if (settings.isLocalAiReady && telemetrySnapshot != null) {
-                DeviceTelemetryHud(
-                    snapshot = telemetrySnapshot,
-                    localEngineState = localEngineState
-                )
-            }
             LocalAiSettingsSection(
                 settings = settings,
                 downloadState = localModelDownloadState,

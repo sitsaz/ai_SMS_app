@@ -1294,8 +1294,130 @@ class FeatureVerificationTest {
         assertTrue(html.contains("""id="tab-ai" class="split hidden""""))
         assertTrue(html.contains("""id="threadAskAiBtn""""))
         assertTrue(html.contains("""id="tab-categories""""))
+        assertTrue(html.contains("""id="tab-bulk""""))
+        assertTrue(html.contains("""id="offloadModelBtn""""))
+        assertTrue(html.contains("scroll-up-btn"))
+        assertTrue(html.contains("/api/ai/offload"))
+        assertTrue(html.contains("/api/bulk/parse-file"))
         assertTrue(html.contains("/api/events"))
         assertTrue(html.contains("""unicode-bidi:plaintext"""))
         assertTrue(html.contains("""dir="ltr""""))
+    }
+
+    @Test
+    fun bulkSmsParser_parsesPersianPhoneListWithDedupAndMixedSeparators() {
+        val raw = "۰۹۱۲ ۳۴۵ ۶۷۸۹، +98 912 345 6789\n09351112233; 09123456789\t٠٩١٩٠٠٠١١٢٢"
+        val deduped = com.example.sms.BulkSmsParser.parsePhoneList(raw, deduplicate = true)
+        assertEquals(listOf("09123456789", "+989123456789", "09351112233", "09190001122"), deduped)
+
+        val notDeduped = com.example.sms.BulkSmsParser.parsePhoneList("09123456789, 09123456789", deduplicate = false)
+        assertEquals(2, notDeduped.size)
+    }
+
+    @Test
+    fun bulkSmsParser_parsesCsvWithBomQuotedFieldsAndRendersTemplates() {
+        val csv = "\uFEFFنام,شماره تلفن,شرکت,رتبه\n" +
+            "علی رضایی,۰۹۱۲۱۱۱۲۲۳۳,\"آریا, تهران\",1\n" +
+            "سارا محمدی,09354445566,نوین پرداز,2\n"
+        val table = com.example.sms.BulkSmsParser.parseDelimitedText(csv, "test.csv")
+        assertEquals(listOf("نام", "شماره تلفن", "شرکت", "رتبه"), table.headers)
+        assertEquals(2, table.rows.size)
+        assertEquals(1, table.suggestedPhoneColumnIndex)
+
+        val template = "{نام} گرامی سلام ، شماره تلفن شما {شماره تلفن} و شرکت شما {شرکت} و رتبه شما {رتبه} می باشد."
+        val recipients = com.example.sms.BulkSmsParser.buildRecipientsFromTable(
+            table = table,
+            phoneColumnIndex = table.suggestedPhoneColumnIndex,
+            template = template,
+            deduplicatePhones = true
+        )
+        assertEquals(2, recipients.size)
+        assertEquals("09121112233", recipients[0].phoneNumber)
+        assertEquals(
+            "علی رضایی گرامی سلام ، شماره تلفن شما ۰۹۱۲۱۱۱۲۲۳۳ و شرکت شما آریا, تهران و رتبه شما 1 می باشد.",
+            recipients[0].messageBody
+        )
+        assertEquals(
+            "سارا محمدی گرامی سلام ، شماره تلفن شما 09354445566 و شرکت شما نوین پرداز و رتبه شما 2 می باشد.",
+            recipients[1].messageBody
+        )
+    }
+
+    @Test
+    fun bulkSmsParser_parsesMinimalXlsxWithSharedStringsAndSkippedCells() {
+        val sharedStringsXml = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="7" uniqueCount="7">
+              <si><t>شماره تلفن</t></si>
+              <si><t>نام</t></si>
+              <si><t>شرکت</t></si>
+              <si><t>رتبه</t></si>
+              <si><t>امیر</t></si>
+              <si><t>نیکا</t></si>
+              <si><t>پارس تک</t></si>
+            </sst>
+        """.trimIndent()
+        val sheetXml = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <sheetData>
+                <row r="1">
+                  <c r="A1" t="s"><v>0</v></c>
+                  <c r="B1" t="s"><v>1</v></c>
+                  <c r="C1" t="s"><v>2</v></c>
+                  <c r="D1" t="s"><v>3</v></c>
+                </row>
+                <row r="2">
+                  <c r="A2" t="inlineStr"><is><t>09120001111</t></is></c>
+                  <c r="B2" t="s"><v>4</v></c>
+                  <c r="C2" t="s"><v>6</v></c>
+                  <c r="D2"><v>3.0</v></c>
+                </row>
+                <row r="3">
+                  <c r="A3" t="inlineStr"><is><t>09350002222</t></is></c>
+                  <c r="B3" t="s"><v>5</v></c>
+                  <c r="D3"><v>1</v></c>
+                </row>
+              </sheetData>
+            </worksheet>
+        """.trimIndent()
+
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("xl/sharedStrings.xml"))
+            zos.write(sharedStringsXml.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("xl/worksheets/sheet1.xml"))
+            zos.write(sheetXml.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        val table = com.example.sms.BulkSmsParser.parseSpreadsheetBytes(baos.toByteArray(), "vip.xlsx")
+        assertEquals(listOf("شماره تلفن", "نام", "شرکت", "رتبه"), table.headers)
+        assertEquals(2, table.rows.size)
+        assertEquals(0, table.suggestedPhoneColumnIndex)
+        assertEquals("3", table.rows[0][3])
+        // Skipped cell C3 must remain empty rather than shifting D3 into C3
+        assertEquals("", table.rows[1][2])
+        assertEquals("1", table.rows[1][3])
+
+        val msg = com.example.sms.BulkSmsParser.renderTemplate(
+            "{نام} - {شرکت} - رتبه {رتبه}",
+            table.headers,
+            table.rows[0]
+        )
+        assertEquals("امیر - پارس تک - رتبه 3", msg)
+    }
+
+    @Test
+    fun bulkSmsParser_rejectsLegacyOle2XlsFileAndAllowsLargerWebHostUploadBody() {
+        val ole2Header = byteArrayOf(
+            0xD0.toByte(), 0xCF.toByte(), 0x11.toByte(), 0xE0.toByte(),
+            0xA1.toByte(), 0xB1.toByte(), 0x1A.toByte(), 0xE1.toByte()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            com.example.sms.BulkSmsParser.parseSpreadsheetBytes(ole2Header, "old.xls")
+        }
+        assertTrue(com.example.core.webhost.WebHostUtils.MAX_BODY_BYTES >= 6_000_000)
     }
 }

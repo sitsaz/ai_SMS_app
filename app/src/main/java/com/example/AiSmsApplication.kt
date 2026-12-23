@@ -109,6 +109,9 @@ class AppContainer(application: Application) {
             aiSearchClient = aiSearchClient
         )
     }
+    val bulkSmsManager: com.example.sms.BulkSmsManager by lazy {
+        com.example.sms.BulkSmsManager(smsRepository)
+    }
     val deviceTelemetryMonitor: DeviceTelemetryMonitor by lazy {
         DeviceTelemetryMonitor(application)
     }

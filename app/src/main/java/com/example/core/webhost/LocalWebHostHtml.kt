@@ -51,13 +51,21 @@ textarea{unicode-bidi:plaintext;text-align:start;line-height:1.55}
 .nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
 .nav button{background:transparent;font-size:.88rem;padding:7px 10px;border-radius:10px}
 .nav button.active{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.telemetry-wrap{display:flex;align-items:center;gap:6px}
 .telemetry-pill{font-size:.76rem;background:var(--surface2);padding:5px 10px;border-radius:999px;color:var(--muted);display:flex;gap:8px;align-items:center;direction:ltr}
 .main{flex:1;overflow:hidden;position:relative;display:flex}
 .panel{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0;width:100%}
 .scroll-wrap{flex:1;position:relative;overflow:hidden;display:flex;flex-direction:column}
 .scroll-area{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
-.scroll-down-btn{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:36px;height:36px;border-radius:50%;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary);box-shadow:0 4px 12px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;font-size:1.1rem;padding:0;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
-.scroll-down-btn.show{opacity:1;pointer-events:auto}
+.scroll-nav-btns{position:absolute;bottom:14px;inset-inline-end:14px;display:flex;flex-direction:column;gap:6px;z-index:10;pointer-events:none}
+.scroll-down-btn,.scroll-up-btn{width:36px;height:36px;border-radius:50%;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary);box-shadow:0 4px 12px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;font-size:1.05rem;padding:0;opacity:0;pointer-events:none;transition:opacity .2s}
+.scroll-down-btn.show,.scroll-up-btn.show{opacity:1;pointer-events:auto}
+.bulk-preview-box{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.bulk-preview-text{white-space:pre-wrap;unicode-bidi:plaintext;text-align:start;line-height:1.65;font-size:.93rem}
+.bulk-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:10px;max-height:240px}
+.bulk-table{width:100%;border-collapse:collapse;font-size:.82rem}
+.bulk-table th,.bulk-table td{padding:6px 9px;border-bottom:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start;white-space:nowrap}
+.bulk-table th{background:var(--surface2);font-weight:600;position:sticky;top:0}
 .split{display:flex;flex:1;overflow:hidden;width:100%}
 .split-list{width:340px;max-width:36%;border-inline-end:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;background:var(--surface)}
 .split-detail{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
@@ -142,10 +150,14 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       <button data-tab="search"></button>
       <button data-tab="notifications"></button>
       <button data-tab="ai"></button>
+      <button data-tab="bulk"></button>
       <button data-tab="schedule"></button>
       <button data-tab="settings"></button>
     </nav>
-    <div class="telemetry-pill" id="telemetryPill"></div>
+    <div class="telemetry-wrap">
+      <div class="telemetry-pill" id="telemetryPill"></div>
+      <button id="offloadModelBtn" class="ghost hidden" style="padding:4px 9px;font-size:.76rem;border-radius:999px"></button>
+    </div>
     <button id="browserAlertsBtn" class="ghost" title="Browser alerts">🔔</button>
     <button id="themeToggleBtn" class="ghost" title="Theme">◐</button>
     <button id="logoutBtn" class="ghost"></button>
@@ -289,6 +301,14 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       </div>
     </section>
 
+    <!-- Bulk SMS -->
+    <section id="tab-bulk" class="panel hidden">
+      <div class="scroll-wrap">
+        <div id="bulkArea" class="scroll-area"></div>
+        <button class="scroll-down-btn" data-scroll="bulkArea" title="Scroll down">↓</button>
+      </div>
+    </section>
+
     <!-- Scheduled & Reply Watch -->
     <section id="tab-schedule" class="panel hidden">
       <div class="scroll-wrap">
@@ -348,6 +368,18 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
   let categoriesCache = [];
   let selectedCategoryId = 0;
   let scanPollTimer = null;
+  let bulkPollTimer = null;
+  let bulkMode = "text";
+  let bulkTable = null;
+  let bulkPhoneCol = 0;
+  let bulkRawText = "";
+  let bulkTemplate = "";
+  let bulkDeduplicate = true;
+  let bulkDelayMs = 800;
+  let bulkPreviewIdx = 0;
+  let bulkPreviewItems = [];
+  let bulkPreviewTotal = 0;
+  let bulkStatus = { isRunning: false, totalCount: 0, processedCount: 0, sentCount: 0, failedCount: 0, progress: 0, currentPhone: "", lastMessage: "", results: [] };
   let activeTopicId = 0;
   let threadAiTopicId = 0;
   let theme = "light";
@@ -359,7 +391,29 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
   const T = {
     fa: {
       messages:"پیامک‌ها", categories:"دسته‌بندی", search:"جستجو", notifications:"اعلان‌ها", ai:"هوش مصنوعی",
-      schedule:"زمان‌بندی", settings:"تنظیمات", logout:"خروج",
+      bulk:"ارسال گروهی", schedule:"زمان‌بندی", settings:"تنظیمات", logout:"خروج",
+      offloadRam:"تخلیه رم", offloadDone:"مدل از حافظه رم تخلیه شد",
+      scrollTop:"رفتن به بالا", scrollBottom:"رفتن به پایین",
+      bulkTitle:"ارسال پیامک گروهی پیشرفته",
+      bulkModeText:"لیست متنی شماره‌ها", bulkModeFile:"فایل اکسل / CSV",
+      bulkPhonesHint:"هر شماره را در یک خط یا با ویرگول جدا کنید...",
+      bulkDedup:"حذف شماره‌های تکراری",
+      bulkPickFile:"انتخاب فایل (.xlsx / .csv / .tsv)",
+      bulkFileHint:"فایل اکسل با ستون‌های دلخواه (مثلاً شماره تلفن، نام، شرکت، رتبه) را انتخاب کنید.",
+      bulkClearFile:"حذف فایل",
+      bulkRows:"ردیف", bulkCols:"ستون",
+      bulkPhoneCol:"ستون شماره تلفن:",
+      bulkPlaceholders:"برای درج متغیر در متن پیامک روی هر ستون بزنید:",
+      bulkTemplateLabel:"قالب متن پیامک",
+      bulkTemplateHint:"مثال: {نام} گرامی سلام، شرکت شما {شرکت} و رتبه شما {رتبه} است.",
+      bulkPreview:"پیش‌نمایش پیام اختصاصی هر ردیف",
+      bulkDelay:"فاصله بین هر پیام:",
+      bulkSend:"شروع ارسال گروهی", bulkStop:"توقف ارسال",
+      bulkConfirm:"پیامک به این تعداد مخاطب ارسال شود؟",
+      bulkNoRecipients:"مخاطب یا متن معتبری وارد نشده است.",
+      bulkSent:"موفق", bulkFailed:"ناموفق", bulkResults:"گزارش ارسال",
+      bulkClearResults:"پاک کردن گزارش",
+      bulkRefreshPreview:"به‌روزرسانی پیش‌نمایش",
       sortUnread:"خوانده‌نشده‌ها اول", sortNewest:"جدید به قدیم", sortOldest:"قدیم به جدید", sortName:"نام (الف تا ی)",
       markAllRead:"خواندن همه", newSms:"پیام جدید", send:"ارسال", writeMsg:"متن پیامک را بنویسید...",
       filters:"فیلترها", go:"جستجو", clearAll:"پاک کردن همه",
@@ -385,7 +439,29 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     },
     en: {
       messages:"Messages", categories:"Categories", search:"Search", notifications:"Alerts", ai:"AI Chat",
-      schedule:"Scheduled", settings:"Settings", logout:"Sign out",
+      bulk:"Bulk SMS", schedule:"Scheduled", settings:"Settings", logout:"Sign out",
+      offloadRam:"Unload RAM", offloadDone:"Model unloaded from RAM",
+      scrollTop:"Scroll to top", scrollBottom:"Scroll to bottom",
+      bulkTitle:"Advanced Bulk SMS",
+      bulkModeText:"Text Phone List", bulkModeFile:"Excel / CSV File",
+      bulkPhonesHint:"Enter one phone number per line or separated by commas...",
+      bulkDedup:"Remove duplicate numbers",
+      bulkPickFile:"Choose File (.xlsx / .csv / .tsv)",
+      bulkFileHint:"Upload an Excel or CSV file with N columns (e.g. Phone, Name, Company, Rank).",
+      bulkClearFile:"Clear file",
+      bulkRows:"rows", bulkCols:"columns",
+      bulkPhoneCol:"Phone number column:",
+      bulkPlaceholders:"Click a column to insert its placeholder:",
+      bulkTemplateLabel:"Message template",
+      bulkTemplateHint:"Example: Hello {Name}, your company is {Company} and rank is {Rank}.",
+      bulkPreview:"Personalized message preview per row",
+      bulkDelay:"Delay between messages:",
+      bulkSend:"Start Bulk Send", bulkStop:"Stop Sending",
+      bulkConfirm:"Send SMS to this many recipients?",
+      bulkNoRecipients:"No valid recipients or message body.",
+      bulkSent:"Sent", bulkFailed:"Failed", bulkResults:"Delivery Log",
+      bulkClearResults:"Clear log",
+      bulkRefreshPreview:"Refresh preview",
       sortUnread:"Unread first", sortNewest:"Newest first", sortOldest:"Oldest first", sortName:"Name (A–Z)",
       markAllRead:"Mark all read", newSms:"New SMS", send:"Send", writeMsg:"Type a message...",
       filters:"Filters", go:"Search", clearAll:"Clear all",
@@ -518,6 +594,8 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     $("aiDraft").placeholder = t("aiHint");
     $("aiSendBtn").textContent = t("send");
     $("aiStopBtn").textContent = t("stop");
+    $("offloadModelBtn").textContent = "⏏ " + t("offloadRam");
+    $("offloadModelBtn").title = t("offloadRam");
     const sel = $("smsSortSelect");
     const curVal = sel.value || "UNREAD_FIRST";
     sel.innerHTML = "";
@@ -548,24 +626,48 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
   }
 
   function bindScrollToBottomButtons() {
-    document.querySelectorAll(".scroll-down-btn").forEach((btn) => {
-      const area = $(btn.dataset.scroll);
+    document.querySelectorAll(".scroll-down-btn").forEach((downBtn) => {
+      const area = $(downBtn.dataset.scroll);
       if (!area) return;
+      const wrap = document.createElement("div");
+      wrap.className = "scroll-nav-btns";
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "scroll-up-btn";
+      upBtn.textContent = "↑";
+      upBtn.title = t("scrollTop");
+      downBtn.type = "button";
+      downBtn.title = t("scrollBottom");
+      downBtn.parentNode.insertBefore(wrap, downBtn);
+      wrap.appendChild(upBtn);
+      wrap.appendChild(downBtn);
+
       let timer;
       const check = () => {
         const dist = area.scrollHeight - area.scrollTop - area.clientHeight;
-        if (dist > 80) {
-          btn.classList.add("show");
+        const canUp = area.scrollTop > 80;
+        const canDown = dist > 80;
+        if (canUp || canDown) {
+          upBtn.classList.toggle("show", canUp);
+          downBtn.classList.toggle("show", canDown);
           clearTimeout(timer);
-          timer = setTimeout(() => btn.classList.remove("show"), 1800);
+          timer = setTimeout(() => {
+            upBtn.classList.remove("show");
+            downBtn.classList.remove("show");
+          }, 1800);
         } else {
-          btn.classList.remove("show");
+          upBtn.classList.remove("show");
+          downBtn.classList.remove("show");
         }
       };
       area.addEventListener("scroll", check, { passive: true });
-      btn.addEventListener("click", () => {
+      upBtn.addEventListener("click", () => {
+        area.scrollTo({ top: 0, behavior: "smooth" });
+        upBtn.classList.remove("show");
+      });
+      downBtn.addEventListener("click", () => {
         area.scrollTo({ top: area.scrollHeight, behavior: "smooth" });
-        btn.classList.remove("show");
+        downBtn.classList.remove("show");
       });
     });
   }
@@ -579,6 +681,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     eventsInitialized = false;
     lastSmsId = 0; lastNotifId = 0;
     if (scanPollTimer) { clearInterval(scanPollTimer); scanPollTimer = null; }
+    if (bulkPollTimer) { clearInterval(bulkPollTimer); bulkPollTimer = null; }
     $("appView").classList.add("hidden");
     $("loginView").classList.remove("hidden");
     $("pinInput").focus();
@@ -594,13 +697,14 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
   function switchTab(tab) {
     activeTab = tab;
     document.querySelectorAll("#navBar button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    ["messages","categories","search","notifications","ai","schedule","settings"].forEach((id) => {
+    ["messages","categories","search","notifications","ai","bulk","schedule","settings"].forEach((id) => {
       $("tab-" + id).classList.toggle("hidden", id !== tab);
     });
     if (tab === "messages") loadConversations();
     if (tab === "categories") loadCategoriesScreen();
     if (tab === "notifications") loadNotifications();
     if (tab === "ai") loadAiTopics();
+    if (tab === "bulk") loadBulkScreen();
     if (tab === "schedule") loadScheduleAndWatches();
     if (tab === "settings") loadSettings();
   }
@@ -617,6 +721,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       const cpu = Math.round(tel.cpuUsagePercent || 0);
       const tmp = (tel.temperatureCelsius || 0).toFixed(1);
       $("telemetryPill").textContent = "RAM " + ram + "% • CPU " + cpu + "% • " + tmp + "°C";
+      $("offloadModelBtn").classList.toggle("hidden", !d.isLocalModelLoaded);
     } catch {}
   }
 
@@ -1598,6 +1703,392 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
   $("aiNewTopicBtn").onclick = () => { activeTopicId = 0; $("aiMsgList").innerHTML = ""; $("aiDraft").focus(); };
   $("aiSendBtn").onclick = () => sendAiAsk();
   $("aiStopBtn").onclick = async () => { await api("/api/ai/stop", { method:"POST" }); $("aiStopBtn").classList.add("hidden"); };
+  $("offloadModelBtn").onclick = async () => {
+    try {
+      $("offloadModelBtn").disabled = true;
+      await api("/api/ai/offload", { method:"POST" });
+      toast(t("offloadDone"));
+      await loadStatus();
+    } catch (e) { toast(e.message); }
+    finally { $("offloadModelBtn").disabled = false; }
+  };
+
+  // --- Bulk SMS (Text phone list + N-column Excel/CSV template personalization) ---
+  async function loadBulkScreen() {
+    try {
+      const [tblRes, stRes] = await Promise.all([api("/api/bulk/table"), api("/api/bulk/status")]);
+      if (tblRes.hasTable) {
+        const changed = !bulkTable || bulkTable.fileName !== tblRes.fileName || bulkTable.rowCount !== tblRes.rowCount;
+        bulkTable = tblRes;
+        if (changed) bulkPhoneCol = tblRes.suggestedPhoneColumnIndex || 0;
+      } else {
+        bulkTable = null;
+      }
+      bulkStatus = stRes;
+      if (bulkStatus.isRunning && !bulkPollTimer) {
+        bulkPollTimer = setInterval(pollBulkStatus, 1200);
+      }
+    } catch (e) { toast(e.message); }
+    renderBulkScreen();
+    refreshBulkPreview(false);
+  }
+
+  async function pollBulkStatus() {
+    try {
+      const st = await api("/api/bulk/status");
+      bulkStatus = st;
+      if (!st.isRunning && bulkPollTimer) {
+        clearInterval(bulkPollTimer);
+        bulkPollTimer = null;
+      }
+      if (activeTab === "bulk") renderBulkProgressOnly();
+    } catch {}
+  }
+
+  function renderBulkProgressOnly() {
+    const progHost = $("bulkProgressCard");
+    if (!progHost) return;
+    progHost.innerHTML = "";
+    fillBulkProgressCard(progHost);
+  }
+
+  function fillBulkProgressCard(card) {
+    const st = bulkStatus || {};
+    const head = el("div", "card-row");
+    head.appendChild(el("div", "title", t("bulkResults")));
+    const badges = el("div", "chip-row");
+    badges.appendChild(el("span", "badge ok", t("bulkSent") + ": " + (st.sentCount || 0)));
+    if ((st.failedCount || 0) > 0) {
+      badges.appendChild(el("span", "badge danger", t("bulkFailed") + ": " + st.failedCount));
+    }
+    head.appendChild(badges);
+    card.appendChild(head);
+
+    if ((st.totalCount || 0) > 0) {
+      const bar = el("div", "progress-bar");
+      const fill = el("div");
+      fill.style.width = Math.min(100, Math.round((st.progress || 0) * 100)) + "%";
+      bar.appendChild(fill);
+      card.appendChild(bar);
+      const statusMeta = (st.processedCount || 0) + " / " + st.totalCount + (st.currentPhone ? " • " + st.currentPhone : "") + (st.lastMessage ? " • " + st.lastMessage : "");
+      card.appendChild(el("div", "meta", statusMeta));
+    }
+
+    const actions = el("div", "chip-row");
+    if (st.isRunning) {
+      const stopBtn = el("button", "danger", "■ " + t("bulkStop"));
+      stopBtn.onclick = async () => { await api("/api/bulk/stop", { method:"POST" }); pollBulkStatus(); };
+      actions.appendChild(stopBtn);
+    } else if ((st.results || []).length > 0 || st.lastMessage) {
+      const clrBtn = el("button", "ghost", t("bulkClearResults"));
+      clrBtn.onclick = async () => {
+        await api("/api/bulk/clear", { method:"POST", body:JSON.stringify({ clearTable: false }) });
+        bulkStatus = { isRunning: false, totalCount: 0, processedCount: 0, sentCount: 0, failedCount: 0, progress: 0, currentPhone: "", lastMessage: "", results: [] };
+        renderBulkProgressOnly();
+      };
+      actions.appendChild(clrBtn);
+    }
+    if (actions.children.length > 0) card.appendChild(actions);
+
+    (st.results || []).slice().reverse().slice(0, 60).forEach((r) => {
+      const row = el("div", "card-row");
+      row.style.borderTop = "1px solid var(--border)";
+      row.style.paddingTop = "6px";
+      const left = el("div", "chip-row");
+      left.appendChild(el("span", "meta", "#" + r.rowIndex));
+      left.appendChild(phoneEl(r.phoneNumber));
+      row.appendChild(left);
+      const badge = el("span", "badge " + (r.success ? "ok" : "danger"), r.success ? t("bulkSent") : (r.error || t("bulkFailed")));
+      row.appendChild(badge);
+      card.appendChild(row);
+    });
+  }
+
+  let bulkPreviewTimer = null;
+  function scheduleBulkPreviewRefresh() {
+    clearTimeout(bulkPreviewTimer);
+    bulkPreviewTimer = setTimeout(() => refreshBulkPreview(true), 220);
+  }
+
+  async function refreshBulkPreview(updateDomOnly) {
+    try {
+      const body = {
+        useTextList: bulkMode === "text",
+        rawText: bulkRawText,
+        phoneColumnIndex: bulkPhoneCol,
+        template: bulkTemplate,
+        deduplicate: bulkDeduplicate,
+        limit: 50
+      };
+      if (bulkMode === "file" && !bulkTable) {
+        bulkPreviewItems = []; bulkPreviewTotal = 0; bulkPreviewIdx = 0;
+      } else {
+        const res = await api("/api/bulk/preview", { method:"POST", body:JSON.stringify(body) });
+        bulkPreviewItems = res.items || [];
+        bulkPreviewTotal = res.totalCount || 0;
+        if (bulkPreviewIdx >= bulkPreviewItems.length) bulkPreviewIdx = 0;
+      }
+      if (updateDomOnly) {
+        renderBulkPreviewBoxOnly();
+      } else if (activeTab === "bulk") {
+        renderBulkPreviewBoxOnly();
+      }
+    } catch {
+      bulkPreviewItems = []; bulkPreviewTotal = 0;
+      renderBulkPreviewBoxOnly();
+    }
+  }
+
+  function renderBulkPreviewBoxOnly() {
+    const host = $("bulkPreviewHost");
+    if (!host) return;
+    host.innerHTML = "";
+    const sendBtn = $("bulkStartSendBtn");
+    if (sendBtn) {
+      sendBtn.textContent = "📤 " + t("bulkSend") + " (" + bulkPreviewTotal + ")";
+      sendBtn.disabled = bulkStatus.isRunning || bulkPreviewTotal === 0;
+    }
+    const header = el("div", "card-row");
+    header.appendChild(el("div", "title", t("bulkPreview") + " (" + bulkPreviewTotal + ")"));
+    if (bulkPreviewItems.length > 1) {
+      const nav = el("div", "chip-row");
+      const prevBtn = el("button", "ghost", "‹");
+      prevBtn.disabled = bulkPreviewIdx <= 0;
+      prevBtn.onclick = () => { if (bulkPreviewIdx > 0) { bulkPreviewIdx--; renderBulkPreviewBoxOnly(); } };
+      const counter = el("span", "meta", (bulkPreviewIdx + 1) + " / " + bulkPreviewItems.length);
+      const nextBtn = el("button", "ghost", "›");
+      nextBtn.disabled = bulkPreviewIdx >= bulkPreviewItems.length - 1;
+      nextBtn.onclick = () => { if (bulkPreviewIdx < bulkPreviewItems.length - 1) { bulkPreviewIdx++; renderBulkPreviewBoxOnly(); } };
+      nav.appendChild(prevBtn); nav.appendChild(counter); nav.appendChild(nextBtn);
+      header.appendChild(nav);
+    }
+    host.appendChild(header);
+    const cur = bulkPreviewItems[bulkPreviewIdx];
+    if (!cur) {
+      host.appendChild(el("div", "meta", t("bulkNoRecipients")));
+      return;
+    }
+    const topLine = el("div", "chip-row");
+    topLine.appendChild(el("span", "badge soft", "#" + cur.rowIndex));
+    topLine.appendChild(phoneEl(cur.phoneNumber));
+    host.appendChild(topLine);
+    const msg = el("div", "bulk-preview-text", cur.messageBody);
+    host.appendChild(msg);
+  }
+
+  function renderBulkScreen() {
+    const area = $("bulkArea");
+    area.innerHTML = "";
+    const wrap = el("div");
+    wrap.style.maxWidth = "960px";
+    wrap.style.width = "100%";
+    wrap.style.margin = "0 auto";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+
+    // Header + mode toggle
+    const headCard = el("div", "setting-card");
+    headCard.appendChild(el("div", "title", t("bulkTitle")));
+    const modeRow = el("div", "chip-row");
+    const textBtn = el("button", bulkMode === "text" ? "primary" : "ghost", "📝 " + t("bulkModeText"));
+    textBtn.onclick = () => { bulkMode = "text"; renderBulkScreen(); refreshBulkPreview(true); };
+    const fileBtn = el("button", bulkMode === "file" ? "primary" : "ghost", "📊 " + t("bulkModeFile"));
+    fileBtn.onclick = () => { bulkMode = "file"; renderBulkScreen(); refreshBulkPreview(true); };
+    modeRow.appendChild(textBtn); modeRow.appendChild(fileBtn);
+    headCard.appendChild(modeRow);
+
+    const dedupLbl = el("label", "chip-row");
+    dedupLbl.style.cursor = "pointer";
+    const dedupCb = document.createElement("input");
+    dedupCb.type = "checkbox"; dedupCb.checked = bulkDeduplicate;
+    dedupCb.onchange = () => { bulkDeduplicate = dedupCb.checked; scheduleBulkPreviewRefresh(); };
+    dedupLbl.appendChild(dedupCb); dedupLbl.appendChild(document.createTextNode(t("bulkDedup")));
+    headCard.appendChild(dedupLbl);
+    wrap.appendChild(headCard);
+
+    if (bulkMode === "text") {
+      const textCard = el("div", "setting-card");
+      const lbl = el("label", "field", t("bulkModeText"));
+      const ta = document.createElement("textarea");
+      ta.rows = 5; ta.dir = "ltr"; ta.placeholder = t("bulkPhonesHint");
+      ta.value = bulkRawText;
+      ta.oninput = () => { bulkRawText = ta.value; scheduleBulkPreviewRefresh(); };
+      lbl.appendChild(ta);
+      textCard.appendChild(lbl);
+      wrap.appendChild(textCard);
+    } else {
+      const fileCard = el("div", "setting-card");
+      fileCard.appendChild(el("div", "meta", t("bulkFileHint")));
+      const uploadRow = el("div", "chip-row");
+      const pickBtn = el("button", "primary", "📂 " + t("bulkPickFile"));
+      const fileInput = document.createElement("input");
+      fileInput.type = "file";
+      fileInput.accept = ".xlsx,.csv,.tsv,.txt";
+      fileInput.className = "hidden";
+      fileInput.onchange = () => {
+        const f = fileInput.files && fileInput.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          try {
+            const dataUrl = String(reader.result || "");
+            const res = await api("/api/bulk/parse-file", {
+              method: "POST",
+              body: JSON.stringify({ fileName: f.name, base64Data: dataUrl })
+            });
+            bulkTable = res;
+            bulkPhoneCol = res.suggestedPhoneColumnIndex || 0;
+            bulkPreviewIdx = 0;
+            toast(res.rowCount + " " + t("bulkRows"));
+            renderBulkScreen();
+            refreshBulkPreview(true);
+          } catch (err) { toast(err.message); }
+        };
+        reader.readAsDataURL(f);
+      };
+      pickBtn.onclick = () => fileInput.click();
+      uploadRow.appendChild(pickBtn);
+      uploadRow.appendChild(fileInput);
+      if (bulkTable) {
+        const clr = el("button", "ghost", t("bulkClearFile"));
+        clr.onclick = async () => {
+          await api("/api/bulk/clear", { method:"POST", body:JSON.stringify({ clearTable: true }) });
+          bulkTable = null; bulkPreviewIdx = 0;
+          renderBulkScreen(); refreshBulkPreview(true);
+        };
+        uploadRow.appendChild(clr);
+      }
+      fileCard.appendChild(uploadRow);
+
+      if (bulkTable) {
+        const info = el("div", "meta", (bulkTable.fileName || "") + " • " + bulkTable.rowCount + " " + t("bulkRows") + " • " + (bulkTable.headers || []).length + " " + t("bulkCols"));
+        fileCard.appendChild(info);
+
+        // Phone column selector
+        const colLbl = el("div", "meta", t("bulkPhoneCol"));
+        fileCard.appendChild(colLbl);
+        const colRow = el("div", "chip-row");
+        (bulkTable.headers || []).forEach((h, idx) => {
+          const b = el("button", idx === bulkPhoneCol ? "primary" : "ghost", h);
+          b.onclick = () => { bulkPhoneCol = idx; renderBulkScreen(); refreshBulkPreview(true); };
+          colRow.appendChild(b);
+        });
+        fileCard.appendChild(colRow);
+
+        // Placeholder insert chips
+        fileCard.appendChild(el("div", "meta", t("bulkPlaceholders")));
+        const phRow = el("div", "chip-row");
+        (bulkTable.headers || []).forEach((h) => {
+          const chip = el("button", "ghost", "{" + h + "}");
+          chip.style.border = "1px solid var(--primary)";
+          chip.style.color = "var(--primary)";
+          chip.onclick = () => {
+            const ta = $("bulkTemplateInput");
+            const token = "{" + h + "}";
+            if (ta) {
+              const s = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+              const e = ta.selectionEnd != null ? ta.selectionEnd : s;
+              ta.value = ta.value.slice(0, s) + token + ta.value.slice(e);
+              ta.selectionStart = ta.selectionEnd = s + token.length;
+              ta.focus();
+              bulkTemplate = ta.value;
+            } else {
+              bulkTemplate += token;
+            }
+            scheduleBulkPreviewRefresh();
+          };
+          phRow.appendChild(chip);
+        });
+        fileCard.appendChild(phRow);
+
+        // Sample table preview
+        if ((bulkTable.previewRows || []).length > 0) {
+          const tw = el("div", "bulk-table-wrap");
+          const tbl = el("table", "bulk-table");
+          const thead = el("thead");
+          const htr = el("tr");
+          (bulkTable.headers || []).forEach((h) => htr.appendChild(el("th", null, h)));
+          thead.appendChild(htr); tbl.appendChild(thead);
+          const tbody = el("tbody");
+          bulkTable.previewRows.slice(0, 8).forEach((r) => {
+            const tr = el("tr");
+            (bulkTable.headers || []).forEach((_, idx) => tr.appendChild(el("td", null, r[idx] || "")));
+            tbody.appendChild(tr);
+          });
+          tbl.appendChild(tbody); tw.appendChild(tbl);
+          fileCard.appendChild(tw);
+        }
+      }
+      wrap.appendChild(fileCard);
+    }
+
+    // Template & send controls
+    const tplCard = el("div", "setting-card");
+    const tplLbl = el("label", "field", t("bulkTemplateLabel"));
+    const tplTa = document.createElement("textarea");
+    tplTa.id = "bulkTemplateInput";
+    tplTa.rows = 5;
+    tplTa.dir = "auto";
+    tplTa.placeholder = t("bulkTemplateHint");
+    tplTa.value = bulkTemplate;
+    tplTa.style.minHeight = "110px";
+    tplTa.style.unicodeBidi = "plaintext";
+    tplTa.oninput = () => { bulkTemplate = tplTa.value; scheduleBulkPreviewRefresh(); };
+    tplLbl.appendChild(tplTa);
+    tplCard.appendChild(tplLbl);
+
+    const delayRow = el("div", "chip-row");
+    delayRow.appendChild(el("span", "meta", t("bulkDelay")));
+    const delaySel = document.createElement("select");
+    [[300,"0.3s"],[800,"0.8s"],[1500,"1.5s"],[3000,"3.0s"],[5000,"5.0s"]].forEach(([ms, lbl]) => {
+      const o = el("option", null, lbl); o.value = String(ms); delaySel.appendChild(o);
+    });
+    delaySel.value = String(bulkDelayMs);
+    delaySel.onchange = () => { bulkDelayMs = Number(delaySel.value) || 800; };
+    delayRow.appendChild(delaySel);
+    const refBtn = el("button", "ghost", "↻ " + t("bulkRefreshPreview"));
+    refBtn.onclick = () => refreshBulkPreview(true);
+    delayRow.appendChild(refBtn);
+    tplCard.appendChild(delayRow);
+
+    const previewHost = el("div", "bulk-preview-box");
+    previewHost.id = "bulkPreviewHost";
+    tplCard.appendChild(previewHost);
+
+    const sendBtn = el("button", "primary", "📤 " + t("bulkSend") + " (" + bulkPreviewTotal + ")");
+    sendBtn.id = "bulkStartSendBtn";
+    sendBtn.disabled = bulkStatus.isRunning || bulkPreviewTotal === 0;
+    sendBtn.onclick = async () => {
+      if (bulkPreviewTotal <= 0) { toast(t("bulkNoRecipients")); return; }
+      if (!confirm(t("bulkConfirm") + " (" + bulkPreviewTotal + ")")) return;
+      try {
+        await api("/api/bulk/send", {
+          method: "POST",
+          body: JSON.stringify({
+            useTextList: bulkMode === "text",
+            rawText: bulkRawText,
+            phoneColumnIndex: bulkPhoneCol,
+            template: bulkTemplate,
+            deduplicate: bulkDeduplicate,
+            delayMs: bulkDelayMs
+          })
+        });
+        if (!bulkPollTimer) bulkPollTimer = setInterval(pollBulkStatus, 1200);
+        await pollBulkStatus();
+      } catch (err) { toast(err.message); }
+    };
+    tplCard.appendChild(sendBtn);
+    wrap.appendChild(tplCard);
+
+    const progCard = el("div", "setting-card");
+    progCard.id = "bulkProgressCard";
+    fillBulkProgressCard(progCard);
+    wrap.appendChild(progCard);
+
+    area.appendChild(wrap);
+    renderBulkPreviewBoxOnly();
+  }
 
   bindScrollToBottomButtons();
   setInterval(() => { if (authToken) loadStatus(); }, 8000);

@@ -34,3 +34,6 @@ data object ArchiveRoute
 @Serializable
 data object CategoriesRoute
 
+@Serializable
+data object BulkSmsRoute
+

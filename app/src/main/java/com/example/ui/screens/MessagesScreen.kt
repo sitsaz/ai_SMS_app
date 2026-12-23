@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -61,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -70,6 +72,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,6 +139,7 @@ fun MessagesScreen(
     onMarkAllRead: () -> Unit = {},
     onOpenArchive: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
+    onOpenBulkSms: () -> Unit = {},
     replyWatches: List<ReplyWatch> = emptyList(),
     onToggleReplyWatch: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> },
     scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
@@ -389,12 +393,30 @@ fun MessagesScreen(
         },
         floatingActionButton = {
             if (!isSearchExpanded) {
-                ExtendedFloatingActionButton(
-                    onClick = { showContactsSheet = true },
-                    icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    text = { Text(strings.newMessage) },
-                    modifier = Modifier.testTag("new_message_fab")
-                )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = onOpenBulkSms,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("bulk_sms_fab")
+                    ) {
+                        Icon(
+                            Icons.Default.Groups,
+                            contentDescription = strings.bulkSmsTitle
+                        )
+                    }
+                    ExtendedFloatingActionButton(
+                        onClick = { showContactsSheet = true },
+                        icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        text = { Text(strings.newMessage) },
+                        modifier = Modifier.testTag("new_message_fab")
+                    )
+                }
             }
         }
     ) { innerPadding ->

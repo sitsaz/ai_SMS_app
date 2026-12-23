@@ -507,6 +507,32 @@ interface AppStrings {
     val categoryUpdatedToast: String
     val categoryDeletedToast: String
     val webHostLiveAlertsToggle: String
+    val scrollToTop: String
+    val bulkSmsTitle: String
+    val bulkSmsModeText: String
+    val bulkSmsModeFile: String
+    val bulkSmsPhoneListHint: String
+    val bulkSmsDeduplicateToggle: String
+    val bulkSmsPickFileButton: String
+    val bulkSmsFileHint: String
+    val bulkSmsPhoneColumnLabel: String
+    val bulkSmsPlaceholdersLabel: String
+    val bulkSmsTemplateLabel: String
+    val bulkSmsTemplateHint: String
+    val bulkSmsPreviewTitle: String
+    val bulkSmsDelayLabel: String
+    val bulkSmsStartButton: String
+    val bulkSmsStopButton: String
+    val bulkSmsConfirmTitle: String
+    val bulkSmsNoRecipients: String
+    val bulkSmsRowsLoaded: String
+    val bulkSmsColumnsLabel: String
+    val bulkSmsClearFile: String
+    val bulkSmsSentCount: String
+    val bulkSmsFailedCount: String
+    val bulkSmsResultsTitle: String
+    val bulkSmsSendPermissionMissing: String
+    val bulkSmsOffloadActionShort: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -1014,6 +1040,32 @@ private object EnglishStrings : AppStrings {
     override val categoryUpdatedToast = "Category updated"
     override val categoryDeletedToast = "Category deleted"
     override val webHostLiveAlertsToggle = "Live browser alerts"
+    override val scrollToTop = "Scroll to top"
+    override val bulkSmsTitle = "Bulk SMS"
+    override val bulkSmsModeText = "Phone List"
+    override val bulkSmsModeFile = "Excel / CSV File"
+    override val bulkSmsPhoneListHint = "Paste phone numbers separated by new line, comma, or semicolon..."
+    override val bulkSmsDeduplicateToggle = "Remove duplicate numbers"
+    override val bulkSmsPickFileButton = "Pick Excel / CSV (.xlsx, .csv)"
+    override val bulkSmsFileHint = "Row 1 should contain column titles (e.g. Phone, Name, Company, Rank). Legacy .xls files should be saved as .xlsx or .csv."
+    override val bulkSmsPhoneColumnLabel = "Phone number column"
+    override val bulkSmsPlaceholdersLabel = "Tap a column to insert placeholder:"
+    override val bulkSmsTemplateLabel = "Message template"
+    override val bulkSmsTemplateHint = "Hello {Name}, your phone is {Phone} and your company is {Company}..."
+    override val bulkSmsPreviewTitle = "Personalized Preview"
+    override val bulkSmsDelayLabel = "Delay between SMS"
+    override val bulkSmsStartButton = "Send Bulk SMS"
+    override val bulkSmsStopButton = "Stop Sending"
+    override val bulkSmsConfirmTitle = "Confirm Bulk SMS"
+    override val bulkSmsNoRecipients = "No valid recipients found yet."
+    override val bulkSmsRowsLoaded = "rows"
+    override val bulkSmsColumnsLabel = "columns"
+    override val bulkSmsClearFile = "Clear"
+    override val bulkSmsSentCount = "Sent"
+    override val bulkSmsFailedCount = "Failed"
+    override val bulkSmsResultsTitle = "Send Log"
+    override val bulkSmsSendPermissionMissing = "Grant SMS send permission before starting bulk send."
+    override val bulkSmsOffloadActionShort = "Unload"
 }
 
 private object PersianStrings : AppStrings {
@@ -1521,6 +1573,32 @@ private object PersianStrings : AppStrings {
     override val categoryUpdatedToast = "دسته‌بندی ذخیره شد"
     override val categoryDeletedToast = "دسته‌بندی حذف شد"
     override val webHostLiveAlertsToggle = "هشدار زنده در مرورگر"
+    override val scrollToTop = "رفتن به ابتدای لیست"
+    override val bulkSmsTitle = "ارسال پیامک گروهی"
+    override val bulkSmsModeText = "لیست شماره"
+    override val bulkSmsModeFile = "فایل اکسل / CSV"
+    override val bulkSmsPhoneListHint = "شماره تلفن‌ها را با خط جدید، کاما یا نقطه‌ویرگول وارد کنید..."
+    override val bulkSmsDeduplicateToggle = "حذف شماره‌های تکراری"
+    override val bulkSmsPickFileButton = "انتخاب فایل اکسل / CSV"
+    override val bulkSmsFileHint = "ردیف اول فایل باید عنوان ستون‌ها باشد (مثل شماره تلفن، نام، شرکت، رتبه). فایل‌های قدیمی .xls را به .xlsx یا .csv تبدیل کنید."
+    override val bulkSmsPhoneColumnLabel = "ستون شماره تلفن"
+    override val bulkSmsPlaceholdersLabel = "برای درج در متن پیام روی ستون بزنید:"
+    override val bulkSmsTemplateLabel = "قالب متن پیامک"
+    override val bulkSmsTemplateHint = "مثال: {نام} گرامی سلام، شماره شما {شماره تلفن} و شرکت شما {شرکت} و رتبه شما {رتبه} می‌باشد."
+    override val bulkSmsPreviewTitle = "پیش‌نمایش شخصی‌سازی‌شده"
+    override val bulkSmsDelayLabel = "فاصله بین ارسال‌ها"
+    override val bulkSmsStartButton = "ارسال گروهی پیامک"
+    override val bulkSmsStopButton = "توقف ارسال"
+    override val bulkSmsConfirmTitle = "تایید ارسال گروهی"
+    override val bulkSmsNoRecipients = "هنوز مخاطب معتبری شناسایی نشده است."
+    override val bulkSmsRowsLoaded = "ردیف"
+    override val bulkSmsColumnsLabel = "ستون"
+    override val bulkSmsClearFile = "پاک کردن"
+    override val bulkSmsSentCount = "ارسال‌شده"
+    override val bulkSmsFailedCount = "ناموفق"
+    override val bulkSmsResultsTitle = "گزارش ارسال"
+    override val bulkSmsSendPermissionMissing = "ابتدا مجوز ارسال پیامک (SEND_SMS) را فعال کنید."
+    override val bulkSmsOffloadActionShort = "تخلیه رم"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

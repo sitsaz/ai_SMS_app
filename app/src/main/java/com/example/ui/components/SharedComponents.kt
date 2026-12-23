@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Remove
@@ -1184,10 +1185,14 @@ fun ScrollToBottomButton(
     val canScrollForward by remember(listState) {
         androidx.compose.runtime.derivedStateOf { listState.canScrollForward }
     }
+    val canScrollBackward by remember(listState) {
+        androidx.compose.runtime.derivedStateOf { listState.canScrollBackward }
+    }
+    val canScrollAny = canScrollForward || canScrollBackward
     var visible by remember { mutableStateOf(false) }
 
-    LaunchedEffect(listState.isScrollInProgress, canScrollForward) {
-        if (!canScrollForward) {
+    LaunchedEffect(listState.isScrollInProgress, canScrollAny) {
+        if (!canScrollAny) {
             visible = false
         } else if (listState.isScrollInProgress) {
             visible = true
@@ -1197,12 +1202,20 @@ fun ScrollToBottomButton(
         }
     }
 
-    ScrollToBottomPill(
-        visible = visible && canScrollForward,
-        contentDescription = strings.scrollToBottom,
-        testTag = testTag,
+    ScrollNavPillColumn(
+        showTop = visible && canScrollBackward,
+        showBottom = visible && canScrollForward,
+        topDescription = strings.scrollToTop,
+        bottomDescription = strings.scrollToBottom,
+        topTestTag = "${testTag}_top",
+        bottomTestTag = testTag,
         modifier = modifier,
-        onClick = {
+        onScrollTop = {
+            scope.launch {
+                listState.animateScrollToItem(0)
+            }
+        },
+        onScrollBottom = {
             scope.launch {
                 val last = listState.layoutInfo.totalItemsCount - 1
                 if (last >= 0) {
@@ -1224,10 +1237,14 @@ fun ScrollToBottomScrollButton(
     val canScrollForward by remember(scrollState) {
         androidx.compose.runtime.derivedStateOf { scrollState.canScrollForward }
     }
+    val canScrollBackward by remember(scrollState) {
+        androidx.compose.runtime.derivedStateOf { scrollState.canScrollBackward }
+    }
+    val canScrollAny = canScrollForward || canScrollBackward
     var visible by remember { mutableStateOf(false) }
 
-    LaunchedEffect(scrollState.isScrollInProgress, canScrollForward) {
-        if (!canScrollForward) {
+    LaunchedEffect(scrollState.isScrollInProgress, canScrollAny) {
+        if (!canScrollAny) {
             visible = false
         } else if (scrollState.isScrollInProgress) {
             visible = true
@@ -1237,12 +1254,20 @@ fun ScrollToBottomScrollButton(
         }
     }
 
-    ScrollToBottomPill(
-        visible = visible && canScrollForward,
-        contentDescription = strings.scrollToBottom,
-        testTag = testTag,
+    ScrollNavPillColumn(
+        showTop = visible && canScrollBackward,
+        showBottom = visible && canScrollForward,
+        topDescription = strings.scrollToTop,
+        bottomDescription = strings.scrollToBottom,
+        topTestTag = "${testTag}_top",
+        bottomTestTag = testTag,
         modifier = modifier,
-        onClick = {
+        onScrollTop = {
+            scope.launch {
+                scrollState.animateScrollTo(0)
+            }
+        },
+        onScrollBottom = {
             scope.launch {
                 scrollState.animateScrollTo(scrollState.maxValue)
             }
@@ -1251,8 +1276,43 @@ fun ScrollToBottomScrollButton(
 }
 
 @Composable
-private fun ScrollToBottomPill(
+private fun ScrollNavPillColumn(
+    showTop: Boolean,
+    showBottom: Boolean,
+    topDescription: String,
+    bottomDescription: String,
+    topTestTag: String,
+    bottomTestTag: String,
+    modifier: Modifier = Modifier,
+    onScrollTop: () -> Unit,
+    onScrollBottom: () -> Unit
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ScrollEdgePill(
+            visible = showTop,
+            icon = androidx.compose.material.icons.Icons.Default.KeyboardArrowUp,
+            contentDescription = topDescription,
+            testTag = topTestTag,
+            onClick = onScrollTop
+        )
+        ScrollEdgePill(
+            visible = showBottom,
+            icon = androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
+            contentDescription = bottomDescription,
+            testTag = bottomTestTag,
+            onClick = onScrollBottom
+        )
+    }
+}
+
+@Composable
+private fun ScrollEdgePill(
     visible: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     testTag: String,
     modifier: Modifier = Modifier,
@@ -1277,7 +1337,7 @@ private fun ScrollToBottomPill(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
+                        imageVector = icon,
                         contentDescription = contentDescription,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(20.dp)

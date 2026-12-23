@@ -115,7 +115,7 @@ object WebHostUtils {
     const val DEFAULT_PORT = 4040
     const val MIN_PORT = 1024
     const val MAX_PORT = 65535
-    const val MAX_BODY_BYTES = 1_048_576 // 1 MB cap
+    const val MAX_BODY_BYTES = 6_291_456 // 6 MB cap (allows base64-encoded .xlsx uploads up to ~4 MB)
     private const val MAX_HEADER_BYTES = 32_768
     private val secureRandom = SecureRandom()
 

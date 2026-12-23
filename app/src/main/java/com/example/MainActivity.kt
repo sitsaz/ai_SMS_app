@@ -107,10 +107,12 @@ import com.example.data.search.ArchiveItemSource
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.ClickableNotificationText
 import com.example.ui.components.DefaultSmsRestrictedDialog
+import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.SmsPermissionRationaleDialog
 import com.example.ui.components.SmsPermissionSettingsDialog
 import com.example.ui.navigation.AIChatRoute
 import com.example.ui.navigation.ArchiveRoute
+import com.example.ui.navigation.BulkSmsRoute
 import com.example.ui.navigation.CategoriesRoute
 import com.example.ui.navigation.MessagesRoute
 import com.example.ui.navigation.NotificationsRoute
@@ -119,6 +121,7 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.ThreadRoute
 import com.example.ui.screens.AIChatScreen
 import com.example.ui.screens.ArchiveScreen
+import com.example.ui.screens.BulkSmsScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.NotificationsScreen
@@ -249,6 +252,11 @@ private fun AiSmsManagerRoot(
     val categorizedMessages by categorizationManager.observeCategorizedMessages(categoryId = null)
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val categorizationBatchState by categorizationManager.batchState.collectAsStateWithLifecycle()
+    val bulkSmsManager = remember(context) {
+        (context.applicationContext as AiSmsApplication).container.bulkSmsManager
+    }
+    val bulkLoadedTable by bulkSmsManager.loadedTable.collectAsStateWithLifecycle()
+    val bulkSendState by bulkSmsManager.sendState.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
     var selectedNotificationDetail by remember { mutableStateOf<SearchResultItem?>(null) }
@@ -688,7 +696,9 @@ private fun AiSmsManagerRoot(
     val currentDest = backStackEntry?.destination
     val isInSubScreen = currentDest?.hasRoute<ThreadRoute>() == true ||
         currentDest?.hasRoute<ArchiveRoute>() == true ||
-        currentDest?.hasRoute<CategoriesRoute>() == true
+        currentDest?.hasRoute<CategoriesRoute>() == true ||
+        currentDest?.hasRoute<BulkSmsRoute>() == true
+    val showTelemetryHud = settings.isLocalAiReady && telemetrySnapshot.latest != null
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
@@ -740,6 +750,7 @@ private fun AiSmsManagerRoot(
                         onMarkAllRead = mainVm::markAllMessagesRead,
                         onOpenArchive = { navController.navigate(ArchiveRoute) },
                         onOpenCategories = { navController.navigate(CategoriesRoute) },
+                        onOpenBulkSms = { navController.navigate(BulkSmsRoute) },
                         replyWatches = replyWatches,
                         onToggleReplyWatch = { tid, addr, name ->
                             mainVm.toggleReplyWatch(tid, addr, name) { enabled ->
@@ -1308,6 +1319,22 @@ private fun AiSmsManagerRoot(
                         }
                     )
                 }
+
+                composable<BulkSmsRoute> {
+                    BulkSmsScreen(
+                        loadedTable = bulkLoadedTable,
+                        sendState = bulkSendState,
+                        hasSendSmsPermission = systemStatus.hasSendSmsPermission,
+                        onRequestSmsPermissions = requestAllNeededPermissions,
+                        onTableLoaded = bulkSmsManager::setLoadedTable,
+                        onStartSend = { recipients, delayMs ->
+                            bulkSmsManager.startSending(recipients, delayMs, isPersian)
+                        },
+                        onStopSend = bulkSmsManager::cancelSending,
+                        onClearResults = bulkSmsManager::clearResults,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
         }
 
@@ -1372,8 +1399,23 @@ private fun AiSmsManagerRoot(
                         )
                     }
                 }
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    navHostContent(Modifier.fillMaxSize())
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    AnimatedVisibility(visible = showTelemetryHud) {
+                        DeviceTelemetryHud(
+                            snapshot = telemetrySnapshot,
+                            localEngineState = localEngineState,
+                            onOffloadModelNow = { settingsVm.offloadLocalModelNow(isPersian) }
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        navHostContent(
+                            if (showTelemetryHud) {
+                                Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
+                        )
+                    }
                 }
             }
         } else {
@@ -1446,13 +1488,28 @@ private fun AiSmsManagerRoot(
                     }
                 }
             ) { innerPadding ->
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding)
                 ) {
-                    navHostContent(Modifier.fillMaxSize())
+                    AnimatedVisibility(visible = showTelemetryHud) {
+                        DeviceTelemetryHud(
+                            snapshot = telemetrySnapshot,
+                            localEngineState = localEngineState,
+                            onOffloadModelNow = { settingsVm.offloadLocalModelNow(isPersian) }
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        navHostContent(
+                            if (showTelemetryHud) {
+                                Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
+                        )
+                    }
                 }
             }
         }

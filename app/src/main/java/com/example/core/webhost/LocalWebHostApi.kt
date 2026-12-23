@@ -27,6 +27,8 @@ import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SmsSortOrder
 import com.example.notifications.NotificationCategory
 import com.example.notifications.NotificationCategoryClassifier
+import com.example.sms.BulkSmsParser
+import com.example.sms.BulkSmsRecipient
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -121,6 +123,7 @@ class LocalWebHostApi(
                 .put("isAiConfigured", s.isAiConfigured)
                 .put("isCloudAiConfigured", s.isCloudAiConfigured)
                 .put("isLocalAiReady", s.isLocalAiReady)
+                .put("isLocalModelLoaded", container.localLlmRunner.runtimeState.value.isLoaded)
                 .put("activeLocalModelName", s.activeLocalModel?.displayName ?: "")
                 .put("localAiMode", s.localAiMode.name)
                 .put("replyWatchesCount", s.replyWatches.size)
@@ -531,8 +534,169 @@ class LocalWebHostApi(
             container.aiSearchClient.cancelLocalGeneration()
             return HttpResponse.json(200, okJson())
         }
+        if (method == "POST" && path == "/api/ai/offload") {
+            container.localLlmRunner.release()
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("ok", true)
+                    .put("isLocalModelLoaded", container.localLlmRunner.runtimeState.value.isLoaded)
+                    .toString()
+            )
+        }
         if (method == "POST" && path == "/api/ai/ask") {
             return handleAiAsk(req)
+        }
+
+        // Bulk SMS (plain phone list + N-column Excel/CSV template personalization)
+        if (method == "POST" && path == "/api/bulk/parse-text") {
+            val b = parseJson(req.body)
+            val text = b.optString("text", "")
+            val deduplicate = b.optBoolean("deduplicate", true)
+            val phones = BulkSmsParser.parsePhoneList(text, deduplicate)
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("count", phones.size)
+                    .put("phones", JSONArray(phones))
+                    .toString()
+            )
+        }
+        if (method == "POST" && path == "/api/bulk/parse-file") {
+            val b = parseJson(req.body)
+            val fileName = b.optString("fileName", "contacts.xlsx").trim().ifEmpty { "contacts.xlsx" }
+            val rawBase64 = b.optString("base64Data", "").trim()
+            if (rawBase64.isEmpty()) {
+                return HttpResponse.json(400, errorJson("File data is empty."))
+            }
+            val cleaned = rawBase64.substringAfter("base64,", rawBase64)
+            val bytes = try {
+                android.util.Base64.decode(cleaned, android.util.Base64.DEFAULT)
+            } catch (_: IllegalArgumentException) {
+                return HttpResponse.json(400, errorJson("Invalid base64 file payload."))
+            }
+            if (bytes.isEmpty()) {
+                return HttpResponse.json(400, errorJson("Uploaded file is empty."))
+            }
+            if (bytes.size > 4_500_000) {
+                return HttpResponse.json(413, errorJson("File exceeds maximum allowed size (4 MB)."))
+            }
+            val table = BulkSmsParser.parseSpreadsheetBytes(bytes, fileName)
+            container.bulkSmsManager.setLoadedTable(table)
+            val previewRows = JSONArray()
+            table.rows.take(25).forEach { r ->
+                previewRows.put(JSONArray(r))
+            }
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("ok", true)
+                    .put("fileName", table.sourceLabel)
+                    .put("headers", JSONArray(table.headers))
+                    .put("rowCount", table.rows.size)
+                    .put("suggestedPhoneColumnIndex", table.suggestedPhoneColumnIndex)
+                    .put("previewRows", previewRows)
+                    .toString()
+            )
+        }
+        if (method == "GET" && path == "/api/bulk/table") {
+            val table = container.bulkSmsManager.loadedTable.value
+            if (table == null) {
+                return HttpResponse.json(200, JSONObject().put("hasTable", false).toString())
+            }
+            val previewRows = JSONArray()
+            table.rows.take(25).forEach { r -> previewRows.put(JSONArray(r)) }
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("hasTable", true)
+                    .put("fileName", table.sourceLabel)
+                    .put("headers", JSONArray(table.headers))
+                    .put("rowCount", table.rows.size)
+                    .put("suggestedPhoneColumnIndex", table.suggestedPhoneColumnIndex)
+                    .put("previewRows", previewRows)
+                    .toString()
+            )
+        }
+        if (method == "POST" && path == "/api/bulk/preview") {
+            val b = parseJson(req.body)
+            val recipients = buildBulkRecipientsFromRequest(b)
+            val limit = b.optInt("limit", 25).coerceIn(1, 100)
+            val items = JSONArray()
+            recipients.take(limit).forEach { rec ->
+                items.put(
+                    JSONObject()
+                        .put("rowIndex", rec.rowIndex)
+                        .put("phoneNumber", rec.phoneNumber)
+                        .put("messageBody", rec.messageBody)
+                )
+            }
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("totalCount", recipients.size)
+                    .put("items", items)
+                    .toString()
+            )
+        }
+        if (method == "POST" && path == "/api/bulk/send") {
+            val b = parseJson(req.body)
+            if (container.bulkSmsManager.sendState.value.isRunning) {
+                return HttpResponse.json(409, errorJson("Bulk SMS send is already running."))
+            }
+            val recipients = buildBulkRecipientsFromRequest(b)
+            if (recipients.isEmpty()) {
+                return HttpResponse.json(400, errorJson("No valid recipients or message body."))
+            }
+            val delayMs = b.optLong("delayMs", 800L).coerceIn(0L, 10_000L)
+            val isPersian = settingsRepo.getCurrentSettings().language.resolveIsPersian()
+            container.bulkSmsManager.startSending(recipients, delayMs, isPersian)
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("ok", true)
+                    .put("totalCount", recipients.size)
+                    .toString()
+            )
+        }
+        if (method == "GET" && path == "/api/bulk/status") {
+            val st = container.bulkSmsManager.sendState.value
+            val resultsArr = JSONArray()
+            st.results.takeLast(100).forEach { r ->
+                resultsArr.put(
+                    JSONObject()
+                        .put("rowIndex", r.rowIndex)
+                        .put("phoneNumber", r.phoneNumber)
+                        .put("success", r.success)
+                        .put("error", r.error ?: "")
+                )
+            }
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("isRunning", st.isRunning)
+                    .put("totalCount", st.totalCount)
+                    .put("processedCount", st.processedCount)
+                    .put("sentCount", st.sentCount)
+                    .put("failedCount", st.failedCount)
+                    .put("progress", st.progress.toDouble())
+                    .put("currentPhone", st.currentPhone)
+                    .put("lastMessage", st.lastMessage ?: "")
+                    .put("results", resultsArr)
+                    .toString()
+            )
+        }
+        if (method == "POST" && path == "/api/bulk/stop") {
+            container.bulkSmsManager.cancelSending()
+            return HttpResponse.json(200, okJson())
+        }
+        if (method == "POST" && path == "/api/bulk/clear") {
+            val b = parseJson(req.body)
+            container.bulkSmsManager.clearResults()
+            if (b.optBoolean("clearTable", false)) {
+                container.bulkSmsManager.setLoadedTable(null)
+            }
+            return HttpResponse.json(200, okJson())
         }
 
         // Reply Watches
@@ -1037,6 +1201,41 @@ class LocalWebHostApi(
                 HttpResponse.json(500, errorJson(msg))
             }
         )
+    }
+
+    private fun buildBulkRecipientsFromRequest(b: JSONObject): List<BulkSmsRecipient> {
+        val useTextList = b.optBoolean("useTextList", false)
+        val template = b.optString("template", "").trim()
+        val deduplicate = b.optBoolean("deduplicate", true)
+        if (template.isEmpty()) return emptyList()
+        return if (useTextList) {
+            val rawPhones = mutableListOf<String>()
+            val arr = b.optJSONArray("phones")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "").trim()
+                    if (v.isNotEmpty()) rawPhones.add(v)
+                }
+            }
+            val rawText = b.optString("rawText", "")
+            val parsed = if (rawPhones.isNotEmpty()) {
+                if (deduplicate) rawPhones.mapNotNull { BulkSmsParser.sanitizePhoneNumber(it).takeIf(String::isNotEmpty) }.distinct()
+                else rawPhones.mapNotNull { BulkSmsParser.sanitizePhoneNumber(it).takeIf(String::isNotEmpty) }
+            } else {
+                BulkSmsParser.parsePhoneList(rawText, deduplicate)
+            }
+            BulkSmsParser.buildRecipientsFromPhoneList(parsed, template)
+        } else {
+            val table = container.bulkSmsManager.loadedTable.value
+                ?: throw IllegalArgumentException("No Excel or CSV file loaded yet.")
+            val phoneCol = b.optInt("phoneColumnIndex", table.suggestedPhoneColumnIndex)
+            BulkSmsParser.buildRecipientsFromTable(
+                table = table,
+                phoneColumnIndex = phoneCol,
+                template = template,
+                deduplicatePhones = deduplicate
+            )
+        }
     }
 
     private fun extractSafeHttpUrls(serialized: String, vararg extraTexts: CharSequence?): List<String> =
