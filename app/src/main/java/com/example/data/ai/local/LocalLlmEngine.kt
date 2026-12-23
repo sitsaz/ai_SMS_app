@@ -2,6 +2,7 @@ package com.example.data.ai.local
 
 import android.content.Context
 import android.util.Log
+import com.example.core.localization.BiDiUtils
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
@@ -158,11 +159,18 @@ class LiteRtLmRunner(
                 if (cancelRequested) {
                     throw CancellationException("Local AI generation stopped by user.")
                 }
-                val text = output.toString().trim()
-                if (text.isEmpty()) {
+                val rawText = output.toString().trim()
+                if (rawText.isEmpty()) {
                     error("Local model returned an empty response.")
                 }
-                Result.success(text)
+                val (cleaned, wasTruncatedInThink) = BiDiUtils.stripThinkingBlocks(rawText)
+                val finalText = cleaned.ifBlank { rawText }
+                val annotated = if (wasTruncatedInThink) {
+                    "$finalText\n\n*(پاسخ به دلیل محدودیت حافظه کانتکس مدل در میانه فکر کردن متوقف شد؛ برای پاسخ کامل‌تر بازه یا تعداد پیام‌ها را کمتر کنید یا از مدل بزرگ‌تر استفاده کنید.)*"
+                } else {
+                    finalText
+                }
+                Result.success(annotated)
             } catch (ce: CancellationException) {
                 Log.i("LiteRtLmRunner", "Local inference cancelled for ${model.displayName}")
                 throw ce
@@ -206,7 +214,7 @@ class LiteRtLmRunner(
         val config = EngineConfig(
             modelPath = modelPath,
             backend = Backend.CPU(),
-            maxNumTokens = model.contextTokens.coerceIn(512, 4096)
+            maxNumTokens = model.contextTokens.coerceIn(1024, 4096)
         )
         val created = try {
             Engine(config).also { it.initialize() }

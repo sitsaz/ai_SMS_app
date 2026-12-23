@@ -30,3 +30,7 @@ data class ThreadRoute(
 
 @Serializable
 data object ArchiveRoute
+
+@Serializable
+data object CategoriesRoute
+

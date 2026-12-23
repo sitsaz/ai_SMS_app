@@ -243,7 +243,9 @@ fun SearchResultCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = annotatedSender,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Content
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -251,7 +253,8 @@ fun SearchResultCard(
                     Text(
                         text = annotatedSecondary,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = if (isNotif) MaterialTheme.typography.bodySmall.fontFamily else JetBrainsMonoFontFamily
+                            fontFamily = if (isNotif) MaterialTheme.typography.bodySmall.fontFamily else JetBrainsMonoFontFamily,
+                            textDirection = if (isNotif) androidx.compose.ui.text.style.TextDirection.Content else androidx.compose.ui.text.style.TextDirection.Ltr
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -439,7 +442,7 @@ fun ContactsPickerSheet(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("${strings.startChatWithNumber} ${query.trim()}")
+                    Text("${strings.startChatWithNumber} ${com.example.core.localization.BiDiUtils.isolateLtr(query.trim())}")
                 }
             }
 
@@ -1074,7 +1077,7 @@ fun ForwardSmsSheet(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("${strings.forwardSendButton}: $cleanInput")
+                    Text("${strings.forwardSendButton}: ${com.example.core.localization.BiDiUtils.isolateLtr(cleanInput)}")
                 }
             }
 
@@ -1091,7 +1094,9 @@ fun ForwardSmsSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(filteredConversations, key = { "fwd_conv_${it.threadId}" }) { conv ->
-                    val label = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
+                    val label = com.example.core.localization.BiDiUtils.formatAddressOrName(
+                        conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
+                    )
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1115,8 +1120,14 @@ fun ForwardSmsSheet(
                             SenderAvatar(label = label, modifier = Modifier.size(36.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (label != conv.address) {
-                                    Text(conv.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (conv.contactName?.isNotBlank() == true) {
+                                    Text(
+                                        text = com.example.core.localization.BiDiUtils.isolateLtr(conv.address),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.forwardMessage, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
@@ -1145,7 +1156,13 @@ fun ForwardSmsSheet(
                             SenderAvatar(label = contact.displayName, modifier = Modifier.size(36.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(contact.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(contact.phoneNumber, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = com.example.core.localization.BiDiUtils.isolateLtr(contact.phoneNumber),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.forwardMessage, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         }

@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiTopicEntity::class,
         AiChatMessageEntity::class,
         SearchHistoryEntity::class,
-        SmsThreadEntity::class
+        SmsThreadEntity::class,
+        SmsCategoryEntity::class,
+        SmsCategoryAssignmentEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class SmsArchiveDatabase : RoomDatabase() {
@@ -28,6 +30,7 @@ abstract class SmsArchiveDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
     abstract fun aiTopicDao(): AiTopicDao
     abstract fun searchHistoryDao(): SearchHistoryDao
+    abstract fun smsCategoryDao(): SmsCategoryDao
 
     companion object {
         @Volatile
@@ -137,6 +140,40 @@ abstract class SmsArchiveDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sms_categories (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        isAiCreated INTEGER NOT NULL DEFAULT 0,
+                        createdAt INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_sms_categories_name ON sms_categories(name)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sms_category_assignments (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        smsId INTEGER NOT NULL,
+                        categoryId INTEGER NOT NULL,
+                        isAiAssigned INTEGER NOT NULL DEFAULT 0,
+                        reason TEXT NOT NULL DEFAULT '',
+                        assignedAt INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(categoryId) REFERENCES sms_categories(id) ON DELETE CASCADE,
+                        FOREIGN KEY(smsId) REFERENCES sms_messages(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_sms_category_assignments_smsId ON sms_category_assignments(smsId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sms_category_assignments_categoryId ON sms_category_assignments(categoryId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sms_category_assignments_assignedAt ON sms_category_assignments(assignedAt)")
+            }
+        }
+
         fun getInstance(context: Context): SmsArchiveDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -144,7 +181,7 @@ abstract class SmsArchiveDatabase : RoomDatabase() {
                     SmsArchiveDatabase::class.java,
                     "ai_sms_manager.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

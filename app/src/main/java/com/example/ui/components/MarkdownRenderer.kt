@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -36,7 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.links.LinkExtractor
@@ -250,7 +252,7 @@ fun MarkdownText(
                         }
                         InlineMarkdownText(
                             text = block.text,
-                            style = style.copy(color = textColor),
+                            style = style.copy(color = textColor, textDirection = TextDirection.Content),
                             linkColor = linkColor,
                             codeBg = codeBg,
                             onOpenUrl = { LinkExtractor.openUrlSafely(context, it) }
@@ -259,7 +261,7 @@ fun MarkdownText(
                     is MarkdownBlock.Paragraph -> {
                         InlineMarkdownText(
                             text = block.text,
-                            style = baseStyle.copy(color = textColor),
+                            style = baseStyle.copy(color = textColor, textDirection = TextDirection.Content),
                             linkColor = linkColor,
                             codeBg = codeBg,
                             onOpenUrl = { LinkExtractor.openUrlSafely(context, it) }
@@ -278,7 +280,7 @@ fun MarkdownText(
                                     )
                                     InlineMarkdownText(
                                         text = item,
-                                        style = baseStyle.copy(color = textColor),
+                                        style = baseStyle.copy(color = textColor, textDirection = TextDirection.Content),
                                         linkColor = linkColor,
                                         codeBg = codeBg,
                                         modifier = Modifier.weight(1f),
@@ -301,7 +303,7 @@ fun MarkdownText(
                                     )
                                     InlineMarkdownText(
                                         text = item,
-                                        style = baseStyle.copy(color = textColor),
+                                        style = baseStyle.copy(color = textColor, textDirection = TextDirection.Content),
                                         linkColor = linkColor,
                                         codeBg = codeBg,
                                         modifier = Modifier.weight(1f),
@@ -489,7 +491,6 @@ private fun MarkdownTableView(
     }
 }
 
-@Suppress("DEPRECATION")
 @Composable
 private fun InlineMarkdownText(
     text: String,
@@ -499,37 +500,30 @@ private fun InlineMarkdownText(
     modifier: Modifier = Modifier,
     onOpenUrl: (String) -> Unit
 ) {
-    val annotated = remember(text, linkColor, codeBg) {
-        buildInlineMarkdownAnnotatedString(text, linkColor, codeBg)
-    }
-    val hasLinks = remember(annotated) {
-        annotated.getStringAnnotations("URL", 0, annotated.length).isNotEmpty()
+    val annotated = remember(text, linkColor, codeBg, onOpenUrl) {
+        buildInlineMarkdownAnnotatedString(text, linkColor, codeBg, onOpenUrl)
     }
 
-    if (hasLinks) {
-        ClickableText(
-            text = annotated,
-            style = style,
-            modifier = modifier,
-            onClick = { offset ->
-                annotated.getStringAnnotations("URL", offset, offset)
-                    .firstOrNull()?.let { ann -> onOpenUrl(ann.item) }
-            }
-        )
-    } else {
-        Text(
-            text = annotated,
-            style = style,
-            modifier = modifier
-        )
-    }
+    Text(
+        text = annotated,
+        style = style.copy(textDirection = TextDirection.Content),
+        modifier = modifier
+    )
 }
 
 fun buildInlineMarkdownAnnotatedString(
     input: String,
     linkColor: Color = Color(0xFF1A73E8),
-    codeBg: Color = Color(0x22888888)
+    codeBg: Color = Color(0x22888888),
+    onOpenUrl: ((String) -> Unit)? = null
 ): AnnotatedString {
+    val linkStyles = TextLinkStyles(
+        style = SpanStyle(
+            color = linkColor,
+            textDecoration = TextDecoration.Underline,
+            fontWeight = FontWeight.Medium
+        )
+    )
     return buildAnnotatedString {
         var idx = 0
         val len = input.length
@@ -545,15 +539,19 @@ fun buildInlineMarkdownAnnotatedString(
                         val url = input.substring(closeBracket + 2, closeParen).trim()
                         val start = length
                         append(label)
-                        addStyle(
-                            SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            start,
-                            length
-                        )
+                        if (onOpenUrl != null) {
+                            addLink(
+                                LinkAnnotation.Clickable(
+                                    tag = "URL",
+                                    styles = linkStyles,
+                                    linkInteractionListener = { onOpenUrl(url) }
+                                ),
+                                start,
+                                length
+                            )
+                        } else {
+                            addStyle(linkStyles.style!!, start, length)
+                        }
                         addStringAnnotation("URL", url, start, length)
                         idx = closeParen + 1
                         continue
@@ -637,14 +635,31 @@ fun buildInlineMarkdownAnnotatedString(
                 val targetUrl = LinkExtractor.cleanUrl(rawUrl)
                 val start = length
                 append(rawUrl)
-                addStyle(
-                    SpanStyle(
-                        color = linkColor,
-                        textDecoration = TextDecoration.Underline
-                    ),
-                    start,
-                    length
-                )
+                if (onOpenUrl != null) {
+                    addLink(
+                        LinkAnnotation.Clickable(
+                            tag = "URL",
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            ),
+                            linkInteractionListener = { onOpenUrl(targetUrl) }
+                        ),
+                        start,
+                        length
+                    )
+                } else {
+                    addStyle(
+                        SpanStyle(
+                            color = linkColor,
+                            textDecoration = TextDecoration.Underline
+                        ),
+                        start,
+                        length
+                    )
+                }
                 addStringAnnotation("URL", targetUrl, start, length)
                 idx = end
                 continue
@@ -656,7 +671,6 @@ fun buildInlineMarkdownAnnotatedString(
     }
 }
 
-@Suppress("DEPRECATION")
 @Composable
 fun ClickableNotificationText(
     text: String,
@@ -668,23 +682,38 @@ fun ClickableNotificationText(
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val phoneColor = MaterialTheme.colorScheme.secondary
-    val annotated = remember(text, linkColor, phoneColor, enablePhoneLinks) {
+    val annotated = remember(text, linkColor, phoneColor, enablePhoneLinks, onOpenUrl, onOpenPhone) {
+        val urlLinkStyles = TextLinkStyles(
+            style = SpanStyle(
+                color = linkColor,
+                textDecoration = TextDecoration.Underline,
+                fontWeight = FontWeight.Medium
+            )
+        )
+        val phoneLinkStyles = TextLinkStyles(
+            style = SpanStyle(
+                color = phoneColor,
+                textDecoration = TextDecoration.Underline,
+                fontWeight = FontWeight.Medium
+            )
+        )
         buildAnnotatedString {
             append(text)
             val urlMatches = LinkExtractor.findUrlMatches(text)
             val urlRanges = mutableListOf<IntRange>()
             urlMatches.forEach { m ->
                 urlRanges.add(m.range)
-                addStyle(
-                    SpanStyle(
-                        color = linkColor,
-                        textDecoration = TextDecoration.Underline,
-                        fontWeight = FontWeight.Medium
+                val target = m.normalizedUrl
+                addLink(
+                    LinkAnnotation.Clickable(
+                        tag = "URL",
+                        styles = urlLinkStyles,
+                        linkInteractionListener = { onOpenUrl(target) }
                     ),
                     m.range.first,
                     m.range.last + 1
                 )
-                addStringAnnotation("URL", m.normalizedUrl, m.range.first, m.range.last + 1)
+                addStringAnnotation("URL", target, m.range.first, m.range.last + 1)
             }
 
             if (enablePhoneLinks) {
@@ -704,11 +733,11 @@ fun ClickableNotificationText(
                         val hasOverlap = urlRanges.any { it.first <= m.range.last && m.range.first <= it.last }
                         if (!hasOverlap) {
                             val cleaned = if (asciiNum.startsWith("+")) "+$digitsOnly" else digitsOnly
-                            addStyle(
-                                SpanStyle(
-                                    color = phoneColor,
-                                    textDecoration = TextDecoration.Underline,
-                                    fontWeight = FontWeight.Medium
+                            addLink(
+                                LinkAnnotation.Clickable(
+                                    tag = "PHONE",
+                                    styles = phoneLinkStyles,
+                                    linkInteractionListener = { onOpenPhone(cleaned) }
                                 ),
                                 m.range.first,
                                 m.range.last + 1
@@ -721,30 +750,11 @@ fun ClickableNotificationText(
         }
     }
 
-    val hasAnnotations = remember(annotated) {
-        annotated.getStringAnnotations("URL", 0, annotated.length).isNotEmpty() ||
-            annotated.getStringAnnotations("PHONE", 0, annotated.length).isNotEmpty()
-    }
-
-    if (hasAnnotations) {
-        ClickableText(
-            text = annotated,
-            style = style,
-            modifier = modifier,
-            onClick = { offset ->
-                annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let {
-                    onOpenUrl(it.item)
-                    return@ClickableText
-                }
-                if (enablePhoneLinks) {
-                    annotated.getStringAnnotations("PHONE", offset, offset).firstOrNull()?.let {
-                        onOpenPhone(it.item)
-                    }
-                }
-            }
-        )
-    } else {
-        Text(text = annotated, style = style, modifier = modifier)
-    }
+    Text(
+        text = annotated,
+        style = style.copy(textDirection = TextDirection.Content),
+        modifier = modifier
+    )
 }
+
 

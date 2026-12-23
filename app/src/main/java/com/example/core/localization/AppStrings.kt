@@ -472,6 +472,41 @@ interface AppStrings {
     val webHostStopAction: String
     val webHostNotificationTitle: String
     val webHostActiveConnections: String
+    val copyPhoneNumber: String
+    val phoneCopiedToast: String
+    val dialerOpenFailed: String
+    val tabCategories: String
+    val categoriesTitle: String
+    val sectionTopicCategorization: String
+    val autoCategorizeToggle: String
+    val autoCategorizeSubtitle: String
+    val autoCategorizeIncomingToggle: String
+    val categorizePromptLabel: String
+    val resetPromptDefault: String
+    val openCategoriesButton: String
+    val scanMessagesButton: String
+    val stopScanButton: String
+    val scanRangeLabel: String
+    val scanReclassifyToggle: String
+    val scanAllTime: String
+    val scanLast7Days: String
+    val scanLast30Days: String
+    val scanLast90Days: String
+    val addCategoryButton: String
+    val renameCategoryTitle: String
+    val categoryNameHint: String
+    val categoryDescHint: String
+    val assignCategoryAction: String
+    val removeCategoryAction: String
+    val selectCategoryTitle: String
+    val noCategoriesYetTitle: String
+    val noCategoriesYetBody: String
+    val aiBadgeLabel: String
+    val manualBadgeLabel: String
+    val uncategorizedLabel: String
+    val categoryUpdatedToast: String
+    val categoryDeletedToast: String
+    val webHostLiveAlertsToggle: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -944,6 +979,41 @@ private object EnglishStrings : AppStrings {
     override val webHostStopAction = "Stop"
     override val webHostNotificationTitle = "Local Web Host is running"
     override val webHostActiveConnections = "Active requests"
+    override val copyPhoneNumber = "Copy Number"
+    override val phoneCopiedToast = "Phone number copied"
+    override val dialerOpenFailed = "Could not open phone dialer"
+    override val tabCategories = "Categories"
+    override val categoriesTitle = "Topic Categories"
+    override val sectionTopicCategorization = "AI Topic Categorization"
+    override val autoCategorizeToggle = "Enable automatic AI categorization"
+    override val autoCategorizeSubtitle = "Let AI analyze SMS messages and group them into topic categories"
+    override val autoCategorizeIncomingToggle = "Classify new incoming SMS automatically"
+    override val categorizePromptLabel = "AI Classification Prompt"
+    override val resetPromptDefault = "Reset Default"
+    override val openCategoriesButton = "Open Topic Categories"
+    override val scanMessagesButton = "Scan Messages with AI"
+    override val stopScanButton = "Stop Scan"
+    override val scanRangeLabel = "Date range to scan"
+    override val scanReclassifyToggle = "Re-classify already categorized messages"
+    override val scanAllTime = "All time"
+    override val scanLast7Days = "7 days"
+    override val scanLast30Days = "30 days"
+    override val scanLast90Days = "90 days"
+    override val addCategoryButton = "New Category"
+    override val renameCategoryTitle = "Edit Category"
+    override val categoryNameHint = "Category name (e.g. Banking)"
+    override val categoryDescHint = "Description (optional)"
+    override val assignCategoryAction = "Assign Category"
+    override val removeCategoryAction = "Remove Category"
+    override val selectCategoryTitle = "Select Topic Category"
+    override val noCategoriesYetTitle = "No topic categories yet"
+    override val noCategoriesYetBody = "Run an AI scan above or create a category manually to organize your messages."
+    override val aiBadgeLabel = "AI"
+    override val manualBadgeLabel = "Manual"
+    override val uncategorizedLabel = "No category"
+    override val categoryUpdatedToast = "Category updated"
+    override val categoryDeletedToast = "Category deleted"
+    override val webHostLiveAlertsToggle = "Live browser alerts"
 }
 
 private object PersianStrings : AppStrings {
@@ -1416,6 +1486,41 @@ private object PersianStrings : AppStrings {
     override val webHostStopAction = "توقف"
     override val webHostNotificationTitle = "هاست لوکال در حال اجرا است"
     override val webHostActiveConnections = "درخواست‌های فعال"
+    override val copyPhoneNumber = "کپی شماره"
+    override val phoneCopiedToast = "شماره تلفن کپی شد"
+    override val dialerOpenFailed = "باز کردن شماره‌گیر انجام نشد"
+    override val tabCategories = "دسته‌بندی موضوعی"
+    override val categoriesTitle = "دسته‌بندی موضوعی پیامک‌ها"
+    override val sectionTopicCategorization = "دسته‌بندی موضوعی خودکار با هوش مصنوعی"
+    override val autoCategorizeToggle = "فعال‌سازی دسته‌بندی خودکار با AI"
+    override val autoCategorizeSubtitle = "بررسی محتوای پیامک‌ها توسط هوش مصنوعی و قرار دادن آن‌ها در دسته‌های موضوعی مناسب"
+    override val autoCategorizeIncomingToggle = "بررسی خودکار پیامک‌های دریافتی جدید"
+    override val categorizePromptLabel = "پرامپت پیش‌فرض دسته‌بندی AI"
+    override val resetPromptDefault = "بازگردانی پیش‌فرض"
+    override val openCategoriesButton = "مشاهده بخش دسته‌بندی موضوعی"
+    override val scanMessagesButton = "بررسی پیامک‌ها با هوش مصنوعی"
+    override val stopScanButton = "توقف بررسی"
+    override val scanRangeLabel = "بازه زمانی بررسی"
+    override val scanReclassifyToggle = "بررسی مجدد پیامک‌های دسته‌بندی‌شده"
+    override val scanAllTime = "همه زمان‌ها"
+    override val scanLast7Days = "۷ روز اخیر"
+    override val scanLast30Days = "۳۰ روز اخیر"
+    override val scanLast90Days = "۹۰ روز اخیر"
+    override val addCategoryButton = "دسته جدید"
+    override val renameCategoryTitle = "ویرایش دسته‌بندی"
+    override val categoryNameHint = "نام دسته (مثلاً بانکی)"
+    override val categoryDescHint = "توضیحات (اختیاری)"
+    override val assignCategoryAction = "دسته‌بندی پیام"
+    override val removeCategoryAction = "حذف از دسته‌بندی"
+    override val selectCategoryTitle = "انتخاب دسته موضوعی"
+    override val noCategoriesYetTitle = "هنوز دسته‌بندی موضوعی ایجاد نشده"
+    override val noCategoriesYetBody = "برای سازمان‌دهی پیامک‌ها، اسکن هوشمند را اجرا کنید یا یک دسته جدید بسازید."
+    override val aiBadgeLabel = "هوش مصنوعی"
+    override val manualBadgeLabel = "دستی"
+    override val uncategorizedLabel = "بدون دسته"
+    override val categoryUpdatedToast = "دسته‌بندی ذخیره شد"
+    override val categoryDeletedToast = "دسته‌بندی حذف شد"
+    override val webHostLiveAlertsToggle = "هشدار زنده در مرورگر"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
@@ -112,7 +113,10 @@ import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
 import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SmsSortOrder
+import com.example.core.telemetry.DeviceTelemetrySnapshot
 import com.example.core.webhost.WebHostStatus
+import com.example.ui.components.CreatorAttributionBanner
+import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.LocalAiSettingsSection
 import com.example.ui.components.LocalWebHostSettingsSection
 import com.example.ui.components.ScrollToBottomScrollButton
@@ -205,7 +209,13 @@ fun SettingsScreen(
     onWebHostPortChange: (Int) -> Unit = {},
     onWebHostPinChange: (String) -> Unit = {},
     onRegenerateWebHostPin: () -> Unit = {},
-    onWebHostAllowLanChange: (Boolean) -> Unit = {}
+    onWebHostAllowLanChange: (Boolean) -> Unit = {},
+    telemetrySnapshot: DeviceTelemetrySnapshot? = null,
+    onAutoCategorizeEnabledChange: (Boolean) -> Unit = {},
+    onAutoCategorizeIncomingChange: (Boolean) -> Unit = {},
+    onCategorizePromptSave: (String) -> Unit = {},
+    onCategorizePromptReset: () -> Unit = {},
+    onOpenCategories: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -232,6 +242,9 @@ fun SettingsScreen(
     var blockedKeywordInput by remember { mutableStateOf("") }
     var replyIntervalInput by remember(settings.replyWatchIntervalMinutes) {
         mutableStateOf(settings.replyWatchIntervalMinutes.toString())
+    }
+    var categorizePromptDraft by remember(settings.aiCategorizePrompt) {
+        mutableStateOf(settings.aiCategorizePrompt)
     }
 
     LaunchedEffect(
@@ -292,6 +305,9 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 0. Copyright Attribution Banner (moved to top of Settings)
+            CreatorAttributionBanner()
+
             // 1. Language & Calendar
             SettingsSectionCard(
                 icon = Icons.Default.Language,
@@ -1440,6 +1456,12 @@ fun SettingsScreen(
             }
 
             // 4b. Offline Local AI Models (Persian / LiteRT-LM / Persistent Storage)
+            if (settings.isLocalAiReady && telemetrySnapshot != null) {
+                DeviceTelemetryHud(
+                    snapshot = telemetrySnapshot,
+                    localEngineState = localEngineState
+                )
+            }
             LocalAiSettingsSection(
                 settings = settings,
                 downloadState = localModelDownloadState,
@@ -1462,6 +1484,103 @@ fun SettingsScreen(
                 onStopLocalModelTest = onStopLocalModelTest,
                 onDismissStatus = onDismissLocalModelStatus
             )
+
+            // 4c. AI Topic Categorization
+            SettingsSectionCard(
+                icon = Icons.Default.Category,
+                title = strings.sectionTopicCategorization
+            ) {
+                Text(
+                    text = strings.autoCategorizeSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.autoCategorizeToggle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = settings.aiAutoCategorizeEnabled,
+                        onCheckedChange = onAutoCategorizeEnabledChange,
+                        modifier = Modifier.testTag("settings_auto_categorize_switch")
+                    )
+                }
+                AnimatedVisibility(visible = settings.aiAutoCategorizeEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings.autoCategorizeIncomingToggle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = settings.aiAutoCategorizeOnIncoming,
+                            onCheckedChange = onAutoCategorizeIncomingChange,
+                            modifier = Modifier.testTag("settings_auto_categorize_incoming_switch")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = categorizePromptDraft,
+                    onValueChange = { categorizePromptDraft = it },
+                    label = { Text(strings.categorizePromptLabel) },
+                    minLines = 3,
+                    maxLines = 8,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_categorize_prompt_input")
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onCategorizePromptReset()
+                            categorizePromptDraft = SettingsRepository.DEFAULT_CATEGORIZE_PROMPT
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_categorize_prompt_reset")
+                    ) {
+                        Text(strings.resetPromptDefault, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(
+                        onClick = { onCategorizePromptSave(categorizePromptDraft) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_categorize_prompt_save")
+                    ) {
+                        Text(strings.apply, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onOpenCategories,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_open_categories_button")
+                ) {
+                    Icon(Icons.Default.Category, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.openCategoriesButton)
+                }
+            }
 
             // 5. Google Drive Backup & Restore + Device OAuth Fallbacks
             SettingsSectionCard(

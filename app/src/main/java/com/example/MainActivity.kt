@@ -107,11 +107,11 @@ import com.example.data.search.ArchiveItemSource
 import com.example.data.search.SearchResultItem
 import com.example.ui.components.ClickableNotificationText
 import com.example.ui.components.DefaultSmsRestrictedDialog
-import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.SmsPermissionRationaleDialog
 import com.example.ui.components.SmsPermissionSettingsDialog
 import com.example.ui.navigation.AIChatRoute
 import com.example.ui.navigation.ArchiveRoute
+import com.example.ui.navigation.CategoriesRoute
 import com.example.ui.navigation.MessagesRoute
 import com.example.ui.navigation.NotificationsRoute
 import com.example.ui.navigation.SearchRoute
@@ -119,6 +119,7 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.ThreadRoute
 import com.example.ui.screens.AIChatScreen
 import com.example.ui.screens.ArchiveScreen
+import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.SearchAndAiScreen
@@ -240,6 +241,14 @@ private fun AiSmsManagerRoot(
         (context.applicationContext as AiSmsApplication).container.deviceTelemetryMonitor
     }
     val telemetrySnapshot by telemetryMonitor.state.collectAsStateWithLifecycle()
+    val categorizationManager = remember(context) {
+        (context.applicationContext as AiSmsApplication).container.smsCategorizationManager
+    }
+    val smsCategories by categorizationManager.observeCategoriesWithCounts()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val categorizedMessages by categorizationManager.observeCategorizedMessages(categoryId = null)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val categorizationBatchState by categorizationManager.batchState.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
     var selectedNotificationDetail by remember { mutableStateOf<SearchResultItem?>(null) }
@@ -678,7 +687,8 @@ private fun AiSmsManagerRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
     val isInSubScreen = currentDest?.hasRoute<ThreadRoute>() == true ||
-        currentDest?.hasRoute<ArchiveRoute>() == true
+        currentDest?.hasRoute<ArchiveRoute>() == true ||
+        currentDest?.hasRoute<CategoriesRoute>() == true
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
@@ -729,6 +739,7 @@ private fun AiSmsManagerRoot(
                         onDeleteThread = { mainVm.deleteThread(it) },
                         onMarkAllRead = mainVm::markAllMessagesRead,
                         onOpenArchive = { navController.navigate(ArchiveRoute) },
+                        onOpenCategories = { navController.navigate(CategoriesRoute) },
                         replyWatches = replyWatches,
                         onToggleReplyWatch = { tid, addr, name ->
                             mainVm.toggleReplyWatch(tid, addr, name) { enabled ->
@@ -855,6 +866,43 @@ private fun AiSmsManagerRoot(
                         onShowExistingXml = searchAiVm::showExistingXml,
                         onDismissXmlPreview = searchAiVm::dismissXmlPreview,
                         onResultClick = onSearchItemClicked
+                    )
+                }
+
+                composable<CategoriesRoute> {
+                    CategoriesScreen(
+                        categories = smsCategories,
+                        categorizedMessages = categorizedMessages,
+                        batchState = categorizationBatchState,
+                        isAiConfigured = settings.isAiConfigured,
+                        onBack = { navController.popBackStack() },
+                        onOpenThread = { threadId, address, msgId ->
+                            navController.navigate(ThreadRoute(threadId, address, msgId))
+                        },
+                        onStartScan = { startMs, endMs, reclassify ->
+                            categorizationManager.startBatchCategorization(
+                                startMs = startMs,
+                                endMs = endMs,
+                                reclassifyExisting = reclassify
+                            )
+                        },
+                        onStopScan = { categorizationManager.cancelBatchCategorization() },
+                        onCreateCategory = { name, desc ->
+                            scope.launch { categorizationManager.createCategory(name, desc, isAiCreated = false) }
+                        },
+                        onRenameCategory = { id, newName, newDesc ->
+                            scope.launch { categorizationManager.renameCategory(id, newName, newDesc) }
+                        },
+                        onDeleteCategory = { id ->
+                            scope.launch { categorizationManager.deleteCategory(id) }
+                        },
+                        onRemoveMessageCategory = { smsId ->
+                            scope.launch { categorizationManager.removeAssignment(smsId) }
+                        },
+                        onOpenSettings = {
+                            navController.popBackStack()
+                            navigateTopTab(SettingsRoute)
+                        }
                     )
                 }
 
@@ -1125,7 +1173,13 @@ private fun AiSmsManagerRoot(
                         onWebHostPortChange = settingsVm::setWebHostPort,
                         onWebHostPinChange = settingsVm::setWebHostPin,
                         onRegenerateWebHostPin = settingsVm::regenerateWebHostPin,
-                        onWebHostAllowLanChange = settingsVm::setWebHostAllowLan
+                        onWebHostAllowLanChange = settingsVm::setWebHostAllowLan,
+                        telemetrySnapshot = telemetrySnapshot,
+                        onAutoCategorizeEnabledChange = settingsVm::setAiAutoCategorizeEnabled,
+                        onAutoCategorizeIncomingChange = settingsVm::setAiAutoCategorizeOnIncoming,
+                        onCategorizePromptSave = settingsVm::setAiCategorizePrompt,
+                        onCategorizePromptReset = settingsVm::resetAiCategorizePrompt,
+                        onOpenCategories = { navController.navigate(CategoriesRoute) }
                     )
                 }
 
@@ -1137,6 +1191,11 @@ private fun AiSmsManagerRoot(
                         .collectAsStateWithLifecycle(initialValue = emptyList())
                     val threadAiHistory by mainVm.observeThreadAiHistory(route.threadId)
                         .collectAsStateWithLifecycle(initialValue = emptyList())
+                    val threadCategoryRows by categorizationManager.observeThreadCategorizedMessages(route.threadId)
+                        .collectAsStateWithLifecycle(initialValue = emptyList())
+                    val messageCategoryMap = remember(threadCategoryRows) {
+                        threadCategoryRows.associateBy { it.smsId }
+                    }
 
                     ThreadScreen(
                         threadId = route.threadId,
@@ -1223,6 +1282,29 @@ private fun AiSmsManagerRoot(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
+                        },
+                        categories = smsCategories,
+                        messageCategoryMap = messageCategoryMap,
+                        onAssignMessageCategory = { smsId, catId ->
+                            scope.launch {
+                                categorizationManager.assignMessageToCategory(smsId, catId, isAiAssigned = false)
+                                Toast.makeText(context, strings.categoryUpdatedToast, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onRemoveMessageCategory = { smsId ->
+                            scope.launch {
+                                categorizationManager.removeAssignment(smsId)
+                                Toast.makeText(context, strings.categoryUpdatedToast, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCreateCategoryAndAssign = { smsId, name ->
+                            scope.launch {
+                                val catId = categorizationManager.createCategory(name, isAiCreated = false)
+                                if (catId > 0L) {
+                                    categorizationManager.assignMessageToCategory(smsId, catId, isAiAssigned = false)
+                                    Toast.makeText(context, strings.categoryUpdatedToast, Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     )
                 }
@@ -1290,25 +1372,8 @@ private fun AiSmsManagerRoot(
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    AnimatedVisibility(
-                        visible = settings.isLocalAiReady,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        DeviceTelemetryHud(
-                            snapshot = telemetrySnapshot,
-                            localEngineState = localEngineState
-                        )
-                    }
-                    navHostContent(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .let { m ->
-                                if (settings.isLocalAiReady) m.consumeWindowInsets(WindowInsets.statusBars) else m
-                            }
-                    )
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    navHostContent(Modifier.fillMaxSize())
                 }
             }
         } else {
@@ -1381,30 +1446,13 @@ private fun AiSmsManagerRoot(
                     }
                 }
             ) { innerPadding ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding)
                 ) {
-                    AnimatedVisibility(
-                        visible = settings.isLocalAiReady,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        DeviceTelemetryHud(
-                            snapshot = telemetrySnapshot,
-                            localEngineState = localEngineState
-                        )
-                    }
-                    navHostContent(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .let { m ->
-                                if (settings.isLocalAiReady) m.consumeWindowInsets(WindowInsets.statusBars) else m
-                            }
-                    )
+                    navHostContent(Modifier.fillMaxSize())
                 }
             }
         }

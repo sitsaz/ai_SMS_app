@@ -1146,6 +1146,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // AI Topic Categorization settings controls
+    fun setAiAutoCategorizeEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAiAutoCategorizeEnabled(enabled) }
+    }
+
+    fun setAiAutoCategorizeOnIncoming(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAiAutoCategorizeOnIncoming(enabled) }
+    }
+
+    fun setAiCategorizePrompt(prompt: String) {
+        viewModelScope.launch { settingsRepo.setAiCategorizePrompt(prompt) }
+    }
+
+    fun resetAiCategorizePrompt() {
+        viewModelScope.launch { settingsRepo.resetAiCategorizePrompt() }
+    }
+
     private suspend fun resolveActiveDriveToken(): String {
         val cur = _driveState.value.accessToken
         if (cur.isNotBlank()) return cur

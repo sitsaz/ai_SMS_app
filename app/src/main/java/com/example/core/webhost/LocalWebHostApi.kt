@@ -2,6 +2,7 @@ package com.example.core.webhost
 
 import com.example.AppContainer
 import com.example.core.compat.AndroidCompat
+import com.example.core.links.LinkExtractor
 import com.example.core.localization.AppLanguage
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.englishStrings
@@ -13,14 +14,17 @@ import com.example.data.archive.ConversationExportFormatter
 import com.example.data.local.AiChatContextSource
 import com.example.data.local.AiChatMessageEntity
 import com.example.data.local.AiContextMode
+import com.example.data.local.AiProviderType
 import com.example.data.local.AiTopicEntity
 import com.example.data.local.ArchiveRangePreset
+import com.example.data.local.BackupSyncMode
 import com.example.data.local.SearchDirectionFilter
 import com.example.data.local.SearchSortOrder
 import com.example.data.local.SearchSourceFilter
 import com.example.data.local.ThemeMode
+import com.example.data.preferences.AppSettings
+import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SmsSortOrder
-import com.example.data.search.toSearchResult
 import com.example.notifications.NotificationCategory
 import com.example.notifications.NotificationCategoryClassifier
 import com.example.ui.viewmodel.MainViewModel
@@ -130,6 +134,63 @@ class LocalWebHostApi(
             return HttpResponse.json(200, telemetryToJson(container.deviceTelemetryMonitor.readSample()).toString())
         }
 
+        // Live events polling for browser alerts
+        if (method == "GET" && path == "/api/events") {
+            val lastSmsId = req.queryParams["lastSmsId"]?.toLongOrNull() ?: 0L
+            val lastNotifId = req.queryParams["lastNotifId"]?.toLongOrNull() ?: 0L
+            val bootstrap = lastSmsId <= 0L && lastNotifId <= 0L
+            val recentSms = smsDao.getSmsInRange(0L, Long.MAX_VALUE, 50)
+            val recentNotifs = notificationDao.getNotificationsInRange(0L, Long.MAX_VALUE, 50)
+            val maxSmsId = recentSms.maxOfOrNull { it.id } ?: 0L
+            val maxNotifId = recentNotifs.maxOfOrNull { it.id } ?: 0L
+
+            val newSmsArr = JSONArray()
+            val newNotifArr = JSONArray()
+            if (!bootstrap) {
+                recentSms
+                    .filter { it.id > lastSmsId && !it.isOutgoing }
+                    .sortedBy { it.id }
+                    .takeLast(20)
+                    .forEach { m ->
+                        newSmsArr.put(
+                            JSONObject()
+                                .put("id", m.id)
+                                .put("threadId", m.threadId)
+                                .put("address", m.address)
+                                .put("displayName", m.contactName?.takeIf { it.isNotBlank() } ?: m.address)
+                                .put("body", m.body.take(300))
+                                .put("timestamp", m.timestamp)
+                        )
+                    }
+                recentNotifs
+                    .filter { it.id > lastNotifId }
+                    .sortedBy { it.id }
+                    .takeLast(20)
+                    .forEach { n ->
+                        val urls = extractSafeHttpUrls(n.extractedUrls, n.senderOrTitle, n.body, n.subText)
+                        newNotifArr.put(
+                            JSONObject()
+                                .put("id", n.id)
+                                .put("appName", n.appName)
+                                .put("senderOrTitle", n.senderOrTitle)
+                                .put("body", n.body.take(300))
+                                .put("timestamp", n.timestamp)
+                                .put("urls", JSONArray(urls))
+                        )
+                    }
+            }
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("serverTimeMs", System.currentTimeMillis())
+                    .put("maxSmsId", maxOf(maxSmsId, lastSmsId))
+                    .put("maxNotifId", maxOf(maxNotifId, lastNotifId))
+                    .put("newSms", newSmsArr)
+                    .put("newNotifications", newNotifArr)
+                    .toString()
+            )
+        }
+
         // Conversations
         if (method == "GET" && path == "/api/conversations") {
             val s = settingsRepo.getCurrentSettings()
@@ -167,9 +228,14 @@ class LocalWebHostApi(
             if (method == "GET") {
                 val threadId = m.groupValues[1].toLong()
                 val messages = smsDao.getThreadMessagesOnce(threadId)
+                val catBySmsId = container.smsCategorizationManager
+                    .observeThreadCategorizedMessages(threadId)
+                    .first()
+                    .associateBy { it.smsId }
                 val s = settingsRepo.getCurrentSettings()
                 val arr = JSONArray()
                 messages.forEach { msg ->
+                    val cat = catBySmsId[msg.id]
                     arr.put(
                         JSONObject()
                             .put("id", msg.id)
@@ -182,6 +248,10 @@ class LocalWebHostApi(
                             .put("isRead", msg.isRead)
                             .put("isPinned", msg.isPinned)
                             .put("deliveryStatus", msg.deliveryStatus)
+                            .put("categoryId", cat?.categoryId ?: -1L)
+                            .put("categoryName", cat?.categoryName ?: "")
+                            .put("categoryReason", cat?.reason ?: "")
+                            .put("isAiAssigned", cat?.isAiAssigned ?: false)
                     )
                 }
                 val address = messages.firstOrNull()?.address.orEmpty()
@@ -315,6 +385,7 @@ class LocalWebHostApi(
             }
             val arr = JSONArray()
             items.take(300).forEach { n ->
+                val urls = extractSafeHttpUrls(n.extractedUrls, n.senderOrTitle, n.body, n.subText)
                 arr.put(
                     JSONObject()
                         .put("id", n.id)
@@ -325,7 +396,8 @@ class LocalWebHostApi(
                         .put("subText", n.subText)
                         .put("timestamp", n.timestamp)
                         .put("isRead", n.isRead)
-                        .put("extractedUrls", n.extractedUrls)
+                        .put("extractedUrls", urls.joinToString("\n"))
+                        .put("urls", JSONArray(urls))
                         .put("category", NotificationCategoryClassifier.classify(n).name)
                 )
             }
@@ -555,29 +627,135 @@ class LocalWebHostApi(
             }
         }
 
-        // Safe settings (never exposes API keys, OAuth tokens, or PIN)
+        // Topic categorization CRUD & batch AI scan
+        if (method == "GET" && path == "/api/categories") {
+            val cats = container.smsCategorizationManager.getCategoriesWithCounts()
+            val arr = JSONArray()
+            cats.forEach { c ->
+                arr.put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("name", c.name)
+                        .put("description", c.description)
+                        .put("isAiCreated", c.isAiCreated)
+                        .put("messageCount", c.messageCount)
+                )
+            }
+            return HttpResponse.json(200, JSONObject().put("categories", arr).toString())
+        }
+        if (method == "POST" && path == "/api/categories") {
+            val b = parseJson(req.body)
+            val name = b.optString("name", "").trim()
+            val desc = b.optString("description", "").trim()
+            if (name.isEmpty()) return HttpResponse.json(400, errorJson("Category name is required."))
+            val id = container.smsCategorizationManager.createCategory(name, desc, isAiCreated = false)
+            return HttpResponse.json(201, JSONObject().put("ok", true).put("id", id).toString())
+        }
+        if (method == "GET" && path == "/api/categories/messages") {
+            val categoryId = req.queryParams["categoryId"]?.toLongOrNull()?.takeIf { it > 0L }
+            val rows = container.smsCategorizationManager.getCategorizedMessages(categoryId, limit = 500)
+            val arr = JSONArray()
+            rows.forEach { r ->
+                arr.put(
+                    JSONObject()
+                        .put("smsId", r.smsId)
+                        .put("threadId", r.threadId)
+                        .put("address", r.address)
+                        .put("displayName", r.contactName?.takeIf { it.isNotBlank() } ?: r.address)
+                        .put("body", r.body)
+                        .put("timestamp", r.timestamp)
+                        .put("isOutgoing", r.isOutgoing)
+                        .put("categoryId", r.categoryId)
+                        .put("categoryName", r.categoryName)
+                        .put("isAiAssigned", r.isAiAssigned)
+                        .put("reason", r.reason)
+                )
+            }
+            return HttpResponse.json(200, JSONObject().put("messages", arr).toString())
+        }
+        if (method == "POST" && path == "/api/categories/scan") {
+            val b = parseJson(req.body)
+            val now = System.currentTimeMillis()
+            val startMs = b.optLong("startMs", 0L).coerceAtLeast(0L)
+            val endMs = b.optLong("endMs", now).takeIf { it > 0L } ?: now
+            val reclassify = b.optBoolean("reclassifyExisting", false)
+            container.smsCategorizationManager.startBatchCategorization(
+                startMs = startMs,
+                endMs = endMs,
+                reclassifyExisting = reclassify
+            )
+            return HttpResponse.json(200, okJson())
+        }
+        if (method == "POST" && path == "/api/categories/scan/stop") {
+            container.smsCategorizationManager.cancelBatchCategorization()
+            return HttpResponse.json(200, okJson())
+        }
+        if (method == "GET" && path == "/api/categories/scan/status") {
+            val st = container.smsCategorizationManager.batchState.value
+            return HttpResponse.json(
+                200,
+                JSONObject()
+                    .put("isRunning", st.isRunning)
+                    .put("totalCount", st.totalCount)
+                    .put("processedCount", st.processedCount)
+                    .put("assignedCount", st.assignedCount)
+                    .put("skippedCount", st.skippedCount)
+                    .put("errorCount", st.errorCount)
+                    .put("progress", st.progress.toDouble())
+                    .put("lastMessage", st.lastMessage ?: "")
+                    .toString()
+            )
+        }
+        Regex("""^/api/categories/(\d+)$""").matchEntire(path)?.let { m ->
+            val categoryId = m.groupValues[1].toLong()
+            if (method == "PUT") {
+                val b = parseJson(req.body)
+                val name = b.optString("name", "").trim()
+                val desc = if (b.has("description")) b.optString("description", "").trim() else null
+                if (name.isEmpty()) return HttpResponse.json(400, errorJson("Category name is required."))
+                val updated = container.smsCategorizationManager.renameCategory(categoryId, name, desc)
+                return if (updated) HttpResponse.json(200, okJson())
+                else HttpResponse.json(404, errorJson("Category not found"))
+            }
+            if (method == "DELETE") {
+                container.smsCategorizationManager.deleteCategory(categoryId)
+                return HttpResponse.json(200, okJson())
+            }
+        }
+        Regex("""^/api/messages/(\d+)/category$""").matchEntire(path)?.let { m ->
+            if (method == "POST") {
+                val smsId = m.groupValues[1].toLong()
+                val b = parseJson(req.body)
+                if (b.optBoolean("remove", false)) {
+                    container.smsCategorizationManager.removeAssignment(smsId)
+                    return HttpResponse.json(200, okJson())
+                }
+                var categoryId = b.optLong("categoryId", -1L)
+                val categoryName = b.optString("categoryName", "").trim()
+                if (categoryId <= 0L && categoryName.isNotEmpty()) {
+                    categoryId = container.smsCategorizationManager.createCategory(categoryName, "", isAiCreated = false)
+                }
+                if (categoryId <= 0L) {
+                    return HttpResponse.json(400, errorJson("Provide categoryId, categoryName, or remove: true."))
+                }
+                container.smsCategorizationManager.assignMessageToCategory(
+                    smsId = smsId,
+                    categoryId = categoryId,
+                    isAiAssigned = false,
+                    reason = b.optString("reason", "").trim()
+                )
+                return HttpResponse.json(200, JSONObject().put("ok", true).put("categoryId", categoryId).toString())
+            }
+        }
+
+        // Safe settings (never exposes raw API keys, OAuth tokens, or PIN)
         if (method == "GET" && path == "/api/settings") {
             val s = settingsRepo.getCurrentSettings()
-            val repliesArr = JSONArray().apply {
-                s.resolvedQuickReplies(s.language.resolveIsPersian()).forEach { put(it) }
-            }
-            val json = JSONObject()
-                .put("language", s.language.name)
-                .put("calendarPreference", s.calendarPreference.name)
-                .put("themeMode", s.themeMode.name)
-                .put("smsSortOrder", s.smsSortOrder.name)
-                .put("autoCopyOtp", s.autoCopyOtp)
-                .put("captureNotifications", s.captureNotifications)
-                .put("smsNotificationsEnabled", s.smsNotificationsEnabled)
-                .put("showNotificationPreviewText", s.showNotificationPreviewText)
-                .put("replyWatchIntervalMinutes", s.replyWatchIntervalMinutes)
-                .put("localAiMode", s.localAiMode.name)
-                .put("localAiIdleOffloadMinutes", s.localAiIdleOffloadMinutes)
-                .put("quickReplies", repliesArr)
-            return HttpResponse.json(200, json.toString())
+            return HttpResponse.json(200, buildSafeSettingsJson(s).toString())
         }
         if (method == "POST" && path == "/api/settings") {
             val b = parseJson(req.body)
+            val current = settingsRepo.getCurrentSettings()
             if (b.has("language")) {
                 runCatching { AppLanguage.valueOf(b.getString("language")) }
                     .onSuccess { settingsRepo.setLanguage(it) }
@@ -590,6 +768,7 @@ class LocalWebHostApi(
                 runCatching { ThemeMode.valueOf(b.getString("themeMode")) }
                     .onSuccess { settingsRepo.setThemeMode(it) }
             }
+            if (b.has("dynamicColor")) settingsRepo.setDynamicColor(b.optBoolean("dynamicColor"))
             if (b.has("smsSortOrder")) {
                 runCatching { SmsSortOrder.valueOf(b.getString("smsSortOrder")) }
                     .onSuccess { settingsRepo.setSmsSortOrder(it) }
@@ -598,7 +777,82 @@ class LocalWebHostApi(
             if (b.has("captureNotifications")) settingsRepo.setCaptureNotifications(b.optBoolean("captureNotifications"))
             if (b.has("smsNotificationsEnabled")) settingsRepo.setSmsNotificationsEnabled(b.optBoolean("smsNotificationsEnabled"))
             if (b.has("showNotificationPreviewText")) settingsRepo.setShowNotificationPreviewText(b.optBoolean("showNotificationPreviewText"))
-            if (b.has("replyWatchIntervalMinutes")) settingsRepo.setReplyWatchIntervalMinutes(b.optInt("replyWatchIntervalMinutes", 5))
+            if (b.has("notificationVibrate")) settingsRepo.setNotificationVibrate(b.optBoolean("notificationVibrate"))
+            if (b.has("blockedNotificationPackages")) {
+                val arr = b.optJSONArray("blockedNotificationPackages")
+                if (arr != null) {
+                    val set = buildSet {
+                        for (i in 0 until arr.length()) {
+                            val v = arr.optString(i).trim()
+                            if (v.isNotEmpty()) add(v)
+                        }
+                    }
+                    settingsRepo.saveBlockedNotificationPackages(set)
+                }
+            }
+            if (b.has("blockedNotificationKeywords")) {
+                val arr = b.optJSONArray("blockedNotificationKeywords")
+                if (arr != null) {
+                    val set = buildSet {
+                        for (i in 0 until arr.length()) {
+                            val v = arr.optString(i).trim()
+                            if (v.isNotEmpty()) add(v)
+                        }
+                    }
+                    settingsRepo.saveBlockedNotificationKeywords(set)
+                }
+            }
+            if (b.has("replyWatchIntervalMinutes")) {
+                settingsRepo.setReplyWatchIntervalMinutes(b.optInt("replyWatchIntervalMinutes", current.replyWatchIntervalMinutes))
+            }
+            if (b.has("replyWatchVibrate")) settingsRepo.setReplyWatchVibrate(b.optBoolean("replyWatchVibrate"))
+            if (b.optBoolean("resetQuickReplies", false)) {
+                settingsRepo.resetQuickReplyTemplates()
+            } else if (b.has("quickReplies")) {
+                val arr = b.optJSONArray("quickReplies")
+                if (arr != null) {
+                    val list = buildList {
+                        for (i in 0 until arr.length()) add(arr.optString(i))
+                    }
+                    settingsRepo.saveQuickReplyTemplates(list)
+                }
+            }
+            // Cloud AI (write-only API key update; blank leaves existing key intact)
+            if (b.has("aiProviderType") || b.has("aiBaseUrl") || b.has("aiModelName") ||
+                b.has("aiApiKey") || b.has("aiContextLimitTokens") || b.optBoolean("clearAiApiKey", false)
+            ) {
+                val provider = if (b.has("aiProviderType")) {
+                    runCatching { AiProviderType.valueOf(b.getString("aiProviderType")) }.getOrDefault(current.aiProviderType)
+                } else current.aiProviderType
+                val baseUrl = if (b.has("aiBaseUrl")) b.optString("aiBaseUrl", "").trim() else current.aiBaseUrl
+                val modelName = if (b.has("aiModelName")) b.optString("aiModelName", "").trim() else current.aiModelName
+                val ctxTokens = if (b.has("aiContextLimitTokens")) b.optInt("aiContextLimitTokens", current.aiContextLimitTokens) else current.aiContextLimitTokens
+                val newKeyRaw = if (b.has("aiApiKey")) b.optString("aiApiKey", "").trim() else ""
+                val resolvedKey = when {
+                    b.optBoolean("clearAiApiKey", false) -> ""
+                    newKeyRaw.isNotEmpty() -> newKeyRaw
+                    else -> current.aiApiKey
+                }
+                settingsRepo.saveAiConfig(
+                    provider = provider,
+                    baseUrl = baseUrl,
+                    modelName = modelName,
+                    apiKey = resolvedKey,
+                    contextLimitTokens = ctxTokens
+                )
+            }
+            if (b.has("aiMaxOutputTokens")) {
+                settingsRepo.saveAiCapabilities(
+                    supportsFileUpload = current.aiSupportsFileUpload,
+                    supportsImageInput = current.aiSupportsImageInput,
+                    supportsSystemPrompt = current.aiSupportsSystemPrompt,
+                    supportsTemperature = current.aiSupportsTemperature,
+                    supportsJsonMode = current.aiSupportsJsonMode,
+                    maxOutputTokens = b.optInt("aiMaxOutputTokens", current.aiMaxOutputTokens),
+                    detectedContextLimit = null,
+                    detail = current.aiCapabilitiesDetail
+                )
+            }
             if (b.has("localAiMode")) {
                 runCatching { LocalAiMode.valueOf(b.getString("localAiMode")) }
                     .onSuccess { settingsRepo.setLocalAiMode(it) }
@@ -608,16 +862,30 @@ class LocalWebHostApi(
                 settingsRepo.setLocalAiIdleOffloadMinutes(mins)
                 container.localLlmRunner.setIdleOffloadMinutes(mins)
             }
-            if (b.has("quickReplies")) {
-                val arr = b.optJSONArray("quickReplies")
-                if (arr != null) {
-                    val list = buildList {
-                        for (i in 0 until arr.length()) add(arr.optString(i))
-                    }
-                    settingsRepo.saveQuickReplyTemplates(list)
+            if (b.has("selectedLocalModelId")) {
+                val reqModelId = b.optString("selectedLocalModelId", "").trim()
+                if (reqModelId.isEmpty() || current.installedLocalModels.any { it.modelId == reqModelId }) {
+                    settingsRepo.setSelectedLocalModelId(reqModelId)
                 }
             }
-            return HttpResponse.json(200, okJson())
+            if (b.has("aiAutoCategorizeEnabled")) settingsRepo.setAiAutoCategorizeEnabled(b.optBoolean("aiAutoCategorizeEnabled"))
+            if (b.has("aiAutoCategorizeOnIncoming")) settingsRepo.setAiAutoCategorizeOnIncoming(b.optBoolean("aiAutoCategorizeOnIncoming"))
+            if (b.optBoolean("resetAiCategorizePrompt", false)) {
+                settingsRepo.resetAiCategorizePrompt()
+            } else if (b.has("aiCategorizePrompt")) {
+                settingsRepo.setAiCategorizePrompt(b.optString("aiCategorizePrompt", ""))
+            }
+            if (b.has("backupIncludeSms") || b.has("backupIncludeNotifications")) {
+                settingsRepo.setBackupScope(
+                    includeSms = if (b.has("backupIncludeSms")) b.optBoolean("backupIncludeSms") else current.backupIncludeSms,
+                    includeNotifications = if (b.has("backupIncludeNotifications")) b.optBoolean("backupIncludeNotifications") else current.backupIncludeNotifications
+                )
+            }
+            if (b.has("backupSyncMode")) {
+                runCatching { BackupSyncMode.valueOf(b.getString("backupSyncMode")) }
+                    .onSuccess { settingsRepo.setBackupSyncMode(it) }
+            }
+            return HttpResponse.json(200, buildSafeSettingsJson(settingsRepo.getCurrentSettings()).toString())
         }
 
         return HttpResponse.json(404, errorJson("Endpoint not found: $method $path"))
@@ -771,6 +1039,13 @@ class LocalWebHostApi(
         )
     }
 
+    private fun extractSafeHttpUrls(serialized: String, vararg extraTexts: CharSequence?): List<String> =
+        LinkExtractor.parseSerializedUrls(serialized, *extraTexts)
+            .filter { url ->
+                val lower = url.lowercase()
+                lower.startsWith("https://") || lower.startsWith("http://")
+            }
+
     private fun telemetryToJson(t: com.example.core.telemetry.TelemetrySample): JSONObject =
         JSONObject()
             .put("ramUsedPercent", t.ramUsedPercent.toDouble())
@@ -788,4 +1063,55 @@ class LocalWebHostApi(
     private fun okJson(): String = JSONObject().put("ok", true).toString()
 
     private fun errorJson(message: String): String = JSONObject().put("error", message).toString()
+
+    companion object {
+        internal fun buildSafeSettingsJson(s: AppSettings): JSONObject {
+            val repliesArr = JSONArray().apply {
+                s.resolvedQuickReplies(s.language.resolveIsPersian()).forEach { put(it) }
+            }
+            val blockedPkgs = JSONArray().apply { s.blockedNotificationPackages.forEach { put(it) } }
+            val blockedKws = JSONArray().apply { s.blockedNotificationKeywords.forEach { put(it) } }
+            val localModelsArr = JSONArray().apply {
+                s.installedLocalModels.forEach { m ->
+                    put(JSONObject().put("modelId", m.modelId).put("displayName", m.displayName))
+                }
+            }
+            return JSONObject()
+                .put("language", s.language.name)
+                .put("calendarPreference", s.calendarPreference.name)
+                .put("themeMode", s.themeMode.name)
+                .put("dynamicColor", s.dynamicColor)
+                .put("smsSortOrder", s.smsSortOrder.name)
+                .put("autoCopyOtp", s.autoCopyOtp)
+                .put("captureNotifications", s.captureNotifications)
+                .put("smsNotificationsEnabled", s.smsNotificationsEnabled)
+                .put("showNotificationPreviewText", s.showNotificationPreviewText)
+                .put("notificationVibrate", s.notificationVibrate)
+                .put("blockedNotificationPackages", blockedPkgs)
+                .put("blockedNotificationKeywords", blockedKws)
+                .put("replyWatchIntervalMinutes", s.replyWatchIntervalMinutes)
+                .put("replyWatchVibrate", s.replyWatchVibrate)
+                .put("quickReplies", repliesArr)
+                // Cloud AI: never expose raw API key
+                .put("aiProviderType", s.aiProviderType.name)
+                .put("aiBaseUrl", s.aiBaseUrl)
+                .put("aiModelName", s.aiModelName)
+                .put("aiContextLimitTokens", s.aiContextLimitTokens)
+                .put("aiMaxOutputTokens", s.aiMaxOutputTokens)
+                .put("aiApiKeyConfigured", s.aiApiKey.isNotBlank())
+                // Local AI
+                .put("localAiMode", s.localAiMode.name)
+                .put("localAiIdleOffloadMinutes", s.localAiIdleOffloadMinutes)
+                .put("selectedLocalModelId", s.selectedLocalModelId)
+                .put("installedLocalModels", localModelsArr)
+                // Topic Categorization
+                .put("aiAutoCategorizeEnabled", s.aiAutoCategorizeEnabled)
+                .put("aiAutoCategorizeOnIncoming", s.aiAutoCategorizeOnIncoming)
+                .put("aiCategorizePrompt", s.aiCategorizePrompt.ifBlank { SettingsRepository.DEFAULT_CATEGORIZE_PROMPT })
+                // Backup (never expose OAuth tokens)
+                .put("backupIncludeSms", s.backupIncludeSms)
+                .put("backupIncludeNotifications", s.backupIncludeNotifications)
+                .put("backupSyncMode", s.backupSyncMode.name)
+        }
+    }
 }

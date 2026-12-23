@@ -15,86 +15,111 @@ object LocalWebHostHtml {
   --bg:#f4f6fa;--surface:#ffffff;--surface2:#eef1f6;--surface3:#e4e9f2;
   --text:#161b26;--muted:#5b6475;--primary:#2563eb;--primary-fg:#ffffff;
   --primary-soft:#dbeafe;--danger:#dc2626;--danger-soft:#fee2e2;--border:#dce2ec;
-  --ok:#059669;--ok-soft:#d1fae5;--radius:14px;
+  --ok:#059669;--ok-soft:#d1fae5;--warn:#b45309;--warn-soft:#fef3c7;--radius:14px;
 }
 [data-theme="dark"]{
   --bg:#0e1218;--surface:#161c25;--surface2:#1e2633;--surface3:#283244;
   --text:#eef2f7;--muted:#9aa6ba;--primary:#60a5fa;--primary-fg:#081224;
   --primary-soft:#1d345c;--danger:#f87171;--danger-soft:#4a1d1d;--border:#2b3648;
-  --ok:#34d399;--ok-soft:#143d2d;
+  --ok:#34d399;--ok-soft:#143d2d;--warn:#fbbf24;--warn-soft:#453109;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Vazirmatn","Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid transparent;background:var(--surface2);padding:8px 12px;border-radius:10px;transition:filter .15s}
+button{cursor:pointer;border:1px solid transparent;background:var(--surface2);padding:7px 11px;border-radius:10px;transition:filter .15s}
 button:hover{filter:brightness(.96)}
 button.primary{background:var(--primary);color:var(--primary-fg);font-weight:600}
 button.danger{background:var(--danger-soft);color:var(--danger)}
 button.ghost{background:transparent;border-color:var(--border)}
-button.chip{border-radius:999px;padding:6px 12px;font-size:.85rem;border:1px solid var(--border)}
+button.chip{border-radius:999px;padding:5px 11px;font-size:.82rem;border:1px solid var(--border);background:var(--surface2)}
 button.chip.active{background:var(--primary-soft);color:var(--primary);border-color:var(--primary)}
-input,select,textarea{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 10px;outline:none}
+input,select,textarea{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 10px;outline:none;unicode-bidi:plaintext}
 input:focus,select:focus,textarea:focus{border-color:var(--primary)}
+textarea{unicode-bidi:plaintext;text-align:start;line-height:1.55}
+.phone{direction:ltr;unicode-bidi:isolate;display:inline-block;font-variant-numeric:tabular-nums}
+.bidi{unicode-bidi:plaintext;text-align:start}
 .hidden{display:none !important}
 .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .login-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:28px;box-shadow:0 12px 36px rgba(0,0,0,.08);text-align:center}
 .login-card h1{margin:0 0 8px;font-size:1.35rem}
 .login-card p{margin:0 0 18px;color:var(--muted);font-size:.92rem}
-.login-card input{width:100%;text-align:center;font-size:1.25rem;letter-spacing:4px;margin-bottom:12px}
+.login-card input{width:100%;text-align:center;font-size:1.25rem;letter-spacing:4px;margin-bottom:12px;direction:ltr}
 .err{color:var(--danger);font-size:.86rem;min-height:20px;margin-top:8px}
 .app{display:flex;flex-direction:column;height:100vh}
-.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
-.brand{font-weight:700;font-size:1.05rem;margin-inline-end:8px}
-.nav{display:flex;gap:6px;flex-wrap:wrap;flex:1}
-.nav button{background:transparent;font-size:.9rem;padding:7px 11px;border-radius:10px}
+.topbar{display:flex;align-items:center;gap:8px;padding:9px 14px;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{font-weight:700;font-size:1.02rem;margin-inline-end:6px}
+.nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
+.nav button{background:transparent;font-size:.88rem;padding:7px 10px;border-radius:10px}
 .nav button.active{background:var(--primary-soft);color:var(--primary);font-weight:600}
-.telemetry-pill{font-size:.78rem;background:var(--surface2);padding:5px 10px;border-radius:999px;color:var(--muted);display:flex;gap:8px;align-items:center}
+.telemetry-pill{font-size:.76rem;background:var(--surface2);padding:5px 10px;border-radius:999px;color:var(--muted);display:flex;gap:8px;align-items:center;direction:ltr}
 .main{flex:1;overflow:hidden;position:relative;display:flex}
-.panel{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.panel{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0;width:100%}
 .scroll-wrap{flex:1;position:relative;overflow:hidden;display:flex;flex-direction:column}
 .scroll-area{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
-.scroll-down-btn{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:36px;height:36px;border-radius:50%;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary);box-shadow:0 4px 12px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;font-size:1.1rem;padding:0;opacity:0;pointer-events:none;transition:opacity .2s}
+.scroll-down-btn{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:36px;height:36px;border-radius:50%;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary);box-shadow:0 4px 12px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;font-size:1.1rem;padding:0;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
 .scroll-down-btn.show{opacity:1;pointer-events:auto}
 .split{display:flex;flex:1;overflow:hidden;width:100%}
-.split-list{width:340px;max-width:42%;border-inline-end:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;background:var(--surface)}
+.split-list{width:340px;max-width:36%;border-inline-end:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;background:var(--surface)}
 .split-detail{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
-@media(max-width:780px){
+@media(max-width:820px){
   .split-list{width:100%;max-width:100%}
   .split.in-thread .split-list{display:none}
   .split:not(.in-thread) .split-detail{display:none}
 }
 .toolbar{display:flex;gap:8px;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--border);align-items:center;flex-wrap:wrap}
 .toolbar input,.toolbar select{font-size:.88rem}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
 .card:hover{border-color:var(--primary)}
 .card.selected{background:var(--primary-soft);border-color:var(--primary)}
-.card-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.title{font-weight:600;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.title{font-weight:600;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext}
 .meta{font-size:.76rem;color:var(--muted)}
-.snippet{font-size:.87rem;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-.badge{background:var(--primary);color:var(--primary-fg);font-size:.72rem;border-radius:999px;padding:2px 8px;font-weight:600}
+.snippet{font-size:.87rem;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;unicode-bidi:plaintext;text-align:start}
+.badge{background:var(--primary);color:var(--primary-fg);font-size:.72rem;border-radius:999px;padding:2px 8px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
 .badge.ok{background:var(--ok-soft);color:var(--ok)}
-.badge.warn{background:var(--danger-soft);color:var(--danger)}
-.bubble{max-width:78%;padding:10px 13px;border-radius:16px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px;word-break:break-word;white-space:pre-wrap}
+.badge.warn{background:var(--warn-soft);color:var(--warn)}
+.badge.danger{background:var(--danger-soft);color:var(--danger)}
+.badge.soft{background:var(--primary-soft);color:var(--primary)}
+.bubble{max-width:82%;padding:10px 13px;border-radius:16px;background:var(--surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px;word-break:break-word}
 .bubble.out{align-self:flex-start;background:var(--primary-soft);border-color:transparent}
 .bubble.in{align-self:flex-end}
 html[dir="ltr"] .bubble.out{align-self:flex-end}
 html[dir="ltr"] .bubble.in{align-self:flex-start}
-.bubble-actions{display:flex;gap:4px;align-items:center;justify-content:space-between;font-size:.73rem;color:var(--muted)}
-.bubble-actions button{padding:3px 7px;font-size:.75rem;background:transparent}
-.bubble a{color:var(--primary);text-decoration:underline}
-.composer{display:flex;gap:8px;padding:10px 12px;background:var(--surface);border-top:1px solid var(--border);align-items:flex-end}
-.composer textarea{flex:1;min-height:42px;max-height:120px;resize:vertical}
+.bubble-text{white-space:pre-wrap;unicode-bidi:plaintext;text-align:start;line-height:1.6}
+.bubble-actions{display:flex;gap:6px;align-items:center;justify-content:space-between;font-size:.73rem;color:var(--muted);flex-wrap:wrap}
+.bubble-actions button{padding:3px 7px;font-size:.74rem;background:transparent}
+.bubble a,.link-chip{color:var(--primary);text-decoration:underline;direction:ltr;unicode-bidi:isolate}
+.link-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.link-chip{display:inline-flex;align-items:center;gap:4px;background:var(--primary-soft);border:1px solid var(--border);padding:4px 9px;border-radius:999px;font-size:.78rem;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composer-wrap{background:var(--surface);border-top:1px solid var(--border);display:flex;flex-direction:column}
+.composer-tools{display:flex;align-items:center;gap:6px;padding:6px 12px 0;justify-content:space-between}
+.composer-tools-left{display:flex;align-items:center;gap:6px}
+.composer{display:flex;gap:8px;padding:8px 12px 10px;align-items:flex-end}
+.composer textarea{flex:1;min-height:64px;max-height:190px;resize:vertical;padding:10px 12px;font-size:.96rem;unicode-bidi:plaintext;text-align:start}
 .qr-bar{display:flex;gap:6px;padding:6px 12px;overflow-x:auto;background:var(--surface2);border-top:1px solid var(--border)}
 .filters-box{display:flex;gap:8px;padding:10px 14px;background:var(--surface2);border-bottom:1px solid var(--border);flex-wrap:wrap;align-items:center}
 .empty{margin:auto;text-align:center;color:var(--muted);padding:32px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
-.setting-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:10px}
-.setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.toast{position:fixed;bottom:18px;inset-inline-start:18px;background:var(--text);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:.86rem;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.2)}
-.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:40}
-.modal{width:100%;max-width:440px;background:var(--surface);border-radius:18px;padding:20px;border:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.setting-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:15px;display:flex;flex-direction:column;gap:10px}
+.setting-card label.field{display:flex;flex-direction:column;gap:4px;font-size:.83rem;color:var(--muted)}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.88rem}
+.progress-bar{width:100%;height:8px;background:var(--surface3);border-radius:999px;overflow:hidden}
+.progress-bar>div{height:100%;background:var(--primary);transition:width .25s}
+.chip-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.toast{position:fixed;bottom:18px;inset-inline-start:18px;background:var(--text);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:.86rem;z-index:80;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.live-stack{position:fixed;top:64px;inset-inline-end:16px;display:flex;flex-direction:column;gap:8px;z-index:75;width:min(360px,calc(100vw - 32px));pointer-events:none}
+.live-toast{pointer-events:auto;background:var(--surface);border:1px solid var(--primary);border-inline-start:4px solid var(--primary);border-radius:14px;padding:10px 12px;box-shadow:0 10px 28px rgba(0,0,0,.18);cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.live-toast-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.82rem;font-weight:700}
+.live-toast-body{font-size:.84rem;color:var(--muted);unicode-bidi:plaintext;text-align:start;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60}
+.modal{width:100%;max-width:460px;max-height:90vh;overflow-y:auto;background:var(--surface);border-radius:18px;padding:20px;border:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
 .modal h3{margin:0}
+.drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:55}
+html[dir="rtl"] .drawer-bg{justify-content:flex-start}
+.drawer{width:min(460px,100vw);height:100%;background:var(--surface);border-inline-start:1px solid var(--border);display:flex;flex-direction:column;box-shadow:-12px 0 36px rgba(0,0,0,.18)}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.drawer-sub{font-size:.78rem;color:var(--muted);unicode-bidi:plaintext}
+.call-link{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:10px;background:var(--ok-soft);color:var(--ok);text-decoration:none;font-size:.84rem;font-weight:600}
 </style>
 </head>
 <body>
@@ -113,6 +138,7 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     <div class="brand">AI SMS Web</div>
     <nav class="nav" id="navBar">
       <button data-tab="messages" class="active"></button>
+      <button data-tab="categories"></button>
       <button data-tab="search"></button>
       <button data-tab="notifications"></button>
       <button data-tab="ai"></button>
@@ -120,12 +146,13 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       <button data-tab="settings"></button>
     </nav>
     <div class="telemetry-pill" id="telemetryPill"></div>
+    <button id="browserAlertsBtn" class="ghost" title="Browser alerts">🔔</button>
     <button id="themeToggleBtn" class="ghost" title="Theme">◐</button>
     <button id="logoutBtn" class="ghost"></button>
   </header>
 
   <main class="main">
-    <!-- Messages -->
+    <!-- Messages (Full-screen split view) -->
     <section id="tab-messages" class="split">
       <div class="split-list">
         <div class="toolbar">
@@ -141,10 +168,13 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       <div class="split-detail">
         <div class="toolbar" id="threadHeader">
           <button id="threadBackBtn" class="ghost">←</button>
-          <div style="flex:1;min-width:0">
-            <div id="threadTitle" class="title">—</div>
+          <div style="flex:1;min-width:0;cursor:pointer" id="threadHeaderInfo">
+            <div id="threadTitle" class="title bidi">—</div>
             <div id="threadSub" class="meta"></div>
           </div>
+          <a id="threadCallLink" class="call-link hidden" href="tel:">📞</a>
+          <button id="threadCopyPhoneBtn" class="ghost hidden" title="Copy number">⧉</button>
+          <button id="threadAskAiBtn" class="chip active hidden"></button>
           <button id="threadWatchBtn" class="chip"></button>
           <button id="threadPinBtn" class="ghost"></button>
           <button id="threadExportBtn" class="ghost"></button>
@@ -155,19 +185,34 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
           <button class="scroll-down-btn" data-scroll="msgList" title="Scroll down">↓</button>
         </div>
         <div id="quickReplyBar" class="qr-bar hidden"></div>
-        <div class="composer">
-          <button id="qrToggleBtn" class="ghost" title="Quick replies">⚡</button>
-          <button id="openScheduleBtn" class="ghost" title="Schedule">⏱</button>
-          <textarea id="smsDraft" rows="1"></textarea>
-          <button id="sendSmsBtn" class="primary"></button>
+        <div class="composer-wrap">
+          <div class="composer-tools">
+            <div class="composer-tools-left">
+              <button id="qrToggleBtn" class="ghost" title="Quick replies">⚡</button>
+              <button id="openScheduleBtn" class="ghost" title="Schedule">⏱</button>
+            </div>
+            <span id="draftCharCount" class="meta phone">0</span>
+          </div>
+          <div class="composer">
+            <textarea id="smsDraft" rows="2" dir="auto"></textarea>
+            <button id="sendSmsBtn" class="primary" style="min-height:48px;padding-inline:18px"></button>
+          </div>
         </div>
+      </div>
+    </section>
+
+    <!-- Categories -->
+    <section id="tab-categories" class="panel hidden">
+      <div class="scroll-wrap">
+        <div id="categoriesArea" class="scroll-area"></div>
+        <button class="scroll-down-btn" data-scroll="categoriesArea" title="Scroll down">↓</button>
       </div>
     </section>
 
     <!-- Search -->
     <section id="tab-search" class="panel hidden">
       <div class="toolbar">
-        <input id="searchInput" style="flex:1;min-width:180px"/>
+        <input id="searchInput" dir="auto" style="flex:1;min-width:180px"/>
         <button id="searchFiltersToggle" class="chip"></button>
         <button id="searchGoBtn" class="primary"></button>
       </div>
@@ -203,7 +248,7 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
         <button id="notifRefreshBtn" class="ghost">↻</button>
       </div>
       <div id="notifFiltersBox" class="filters-box hidden">
-        <input id="notifQuery" style="min-width:180px" placeholder="Filter..."/>
+        <input id="notifQuery" dir="auto" style="min-width:180px" placeholder="Filter..."/>
         <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="notifUnreadOnly"/> Unread / خوانده‌نشده</label>
         <select id="notifCategory">
           <option value="ALL">All</option>
@@ -221,8 +266,8 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       </div>
     </section>
 
-    <!-- AI Chat -->
-    <section id="tab-ai" class="split">
+    <!-- AI Chat (must start hidden!) -->
+    <section id="tab-ai" class="split hidden">
       <div class="split-list">
         <div class="toolbar">
           <button id="aiNewTopicBtn" class="primary" style="flex:1"></button>
@@ -237,9 +282,9 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
           <button class="scroll-down-btn" data-scroll="aiMsgList" title="Scroll down">↓</button>
         </div>
         <div class="composer">
-          <textarea id="aiDraft" rows="1"></textarea>
+          <textarea id="aiDraft" rows="2" dir="auto"></textarea>
           <button id="aiStopBtn" class="danger hidden"></button>
-          <button id="aiSendBtn" class="primary"></button>
+          <button id="aiSendBtn" class="primary" style="min-height:48px"></button>
         </div>
       </div>
     </section>
@@ -262,6 +307,31 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
   </main>
 </div>
 
+<!-- Thread AI Drawer -->
+<div id="threadAiDrawerBg" class="drawer-bg hidden">
+  <div class="drawer" role="dialog" aria-label="Ask AI about this chat">
+    <div class="drawer-head">
+      <div style="min-width:0">
+        <div class="title" id="threadAiTitle"></div>
+        <div class="drawer-sub" id="threadAiSub"></div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button id="threadAiResetBtn" class="ghost">↻</button>
+        <button id="threadAiCloseBtn" class="ghost">✕</button>
+      </div>
+    </div>
+    <div class="scroll-wrap">
+      <div id="threadAiMsgList" class="scroll-area"></div>
+    </div>
+    <div class="composer">
+      <textarea id="threadAiDraft" rows="2" dir="auto"></textarea>
+      <button id="threadAiStopBtn" class="danger hidden"></button>
+      <button id="threadAiSendBtn" class="primary" style="min-height:48px"></button>
+    </div>
+  </div>
+</div>
+
+<div id="liveStack" class="live-stack"></div>
 <div id="modalRoot"></div>
 <div id="toast" class="toast hidden"></div>
 
@@ -275,35 +345,69 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
   let conversations = [];
   let contactsCache = [];
   let quickReplies = [];
+  let categoriesCache = [];
+  let selectedCategoryId = 0;
+  let scanPollTimer = null;
   let activeTopicId = 0;
+  let threadAiTopicId = 0;
   let theme = "light";
+  let lastSmsId = 0;
+  let lastNotifId = 0;
+  let eventsInitialized = false;
+  let browserNotifsEnabled = false;
 
   const T = {
     fa: {
-      messages:"پیامک‌ها", search:"جستجو", notifications:"اعلان‌ها", ai:"هوش مصنوعی",
-      schedule:"زمان‌بندی و انتظار", settings:"تنظیمات", logout:"خروج",
+      messages:"پیامک‌ها", categories:"دسته‌بندی", search:"جستجو", notifications:"اعلان‌ها", ai:"هوش مصنوعی",
+      schedule:"زمان‌بندی", settings:"تنظیمات", logout:"خروج",
       sortUnread:"خوانده‌نشده‌ها اول", sortNewest:"جدید به قدیم", sortOldest:"قدیم به جدید", sortName:"نام (الف تا ی)",
-      markAllRead:"خواندن همه", newSms:"پیام جدید", send:"ارسال", writeMsg:"متن پیامک...",
+      markAllRead:"خواندن همه", newSms:"پیام جدید", send:"ارسال", writeMsg:"متن پیامک را بنویسید...",
       filters:"فیلترها", go:"جستجو", clearAll:"پاک کردن همه",
       watch:"انتظار پاسخ", watching:"در حال انتظار", pin:"سنجاق", unpin:"حذف سنجاق",
-      del:"حذف", exp:"خروجی", fwd:"فوروارد", copy:"کپی",
+      del:"حذف", exp:"خروجی", fwd:"فوروارد", copy:"کپی", call:"تماس",
+      askAiChat:"پرسش از هوش مصنوعی درباره این گفتگو",
       aiNew:"چت جدید", aiHint:"سوال درباره پیامک‌ها یا اعلان‌ها...", stop:"توقف",
-      noData:"موردی یافت نشد", copied:"کپی شد", sent:"انجام شد",
-      confirmDel:"حذف شود؟", cancel:"انصراف", ok:"تایید", save:"ذخیره",
-      sendNow:"ارسال الان", recipient:"شماره مقصد", body:"متن پیام", when:"زمان ارسال"
+      noData:"موردی یافت نشد", copied:"کپی شد", phoneCopied:"شماره تلفن کپی شد", sent:"انجام شد",
+      confirmDel:"حذف شود؟", cancel:"انصراف", ok:"تایید", save:"ذخیره", reset:"بازنشانی",
+      sendNow:"ارسال الان", recipient:"شماره مقصد", body:"متن پیام", when:"زمان ارسال",
+      catAssign:"دسته‌بندی", catRemove:"حذف دسته‌بندی", catNew:"دسته جدید", catRename:"تغییر نام",
+      catAll:"همه", catName:"نام دسته", catDesc:"توضیحات (اختیاری)", catAi:"هوش مصنوعی", catManual:"دستی",
+      catScanTitle:"بررسی خودکار پیامک‌ها با هوش مصنوعی", catScanBtn:"شروع بررسی", catStopBtn:"توقف بررسی",
+      catReclassify:"بررسی مجدد پیامک‌های قبلاً دسته‌بندی‌شده",
+      rangeAll:"همه زمان‌ها", range7:"۷ روز اخیر", range30:"۳۰ روز اخیر", range90:"۹۰ روز اخیر",
+      liveNewSms:"پیامک جدید", liveNewNotif:"اعلان جدید", browserAlertsOn:"هشدار مرورگر فعال شد",
+      browserAlertsOff:"هشدار مرورگر غیرفعال است", openLinks:"لینک‌ها",
+      secGeneral:"عمومی و ظاهر", secNotif:"اعلان‌ها و فیلترها", secWatch:"انتظار پاسخ",
+      secQuick:"پاسخ‌های سریع", secCloudAi:"هوش مصنوعی ابری (API)", secLocalAi:"هوش مصنوعی محلی (لوکال)",
+      secTopicCat:"دسته‌بندی موضوعی خودکار", secBackup:"پشتیبان‌گیری", secStatus:"وضعیت دستگاه",
+      apiKeySet:"کلید API تنظیم شده است (برای حفظ، خالی بگذارید)", apiKeyMissing:"کلید API تنظیم نشده است",
+      clearKey:"پاک کردن کلید"
     },
     en: {
-      messages:"Messages", search:"Search", notifications:"Alerts", ai:"AI Chat",
+      messages:"Messages", categories:"Categories", search:"Search", notifications:"Alerts", ai:"AI Chat",
       schedule:"Scheduled", settings:"Settings", logout:"Sign out",
       sortUnread:"Unread first", sortNewest:"Newest first", sortOldest:"Oldest first", sortName:"Name (A–Z)",
       markAllRead:"Mark all read", newSms:"New SMS", send:"Send", writeMsg:"Type a message...",
       filters:"Filters", go:"Search", clearAll:"Clear all",
       watch:"Wait for reply", watching:"Watching", pin:"Pin", unpin:"Unpin",
-      del:"Delete", exp:"Export", fwd:"Forward", copy:"Copy",
+      del:"Delete", exp:"Export", fwd:"Forward", copy:"Copy", call:"Call",
+      askAiChat:"Ask AI about this chat",
       aiNew:"New Chat", aiHint:"Ask about your SMS or alerts...", stop:"Stop",
-      noData:"Nothing found", copied:"Copied", sent:"Done",
-      confirmDel:"Delete this item?", cancel:"Cancel", ok:"Confirm", save:"Save",
-      sendNow:"Send now", recipient:"Recipient number", body:"Message body", when:"Schedule time"
+      noData:"Nothing found", copied:"Copied", phoneCopied:"Phone number copied", sent:"Done",
+      confirmDel:"Delete this item?", cancel:"Cancel", ok:"Confirm", save:"Save", reset:"Reset",
+      sendNow:"Send now", recipient:"Recipient number", body:"Message body", when:"Schedule time",
+      catAssign:"Category", catRemove:"Remove category", catNew:"New Category", catRename:"Rename",
+      catAll:"All", catName:"Category name", catDesc:"Description (optional)", catAi:"AI", catManual:"Manual",
+      catScanTitle:"AI Batch Categorization", catScanBtn:"Scan Messages", catStopBtn:"Stop Scan",
+      catReclassify:"Reclassify already categorized messages",
+      rangeAll:"All time", range7:"Last 7 days", range30:"Last 30 days", range90:"Last 90 days",
+      liveNewSms:"New SMS", liveNewNotif:"New Notification", browserAlertsOn:"Browser notifications enabled",
+      browserAlertsOff:"Browser notifications disabled", openLinks:"Links",
+      secGeneral:"General & Appearance", secNotif:"Notifications & Filters", secWatch:"Reply Watch",
+      secQuick:"Quick Replies", secCloudAi:"Cloud AI (API)", secLocalAi:"Local AI",
+      secTopicCat:"AI Topic Categorization", secBackup:"Backup Settings", secStatus:"Device Status",
+      apiKeySet:"API key is configured (leave blank to keep)", apiKeyMissing:"API key not configured",
+      clearKey:"Clear Key"
     }
   };
   const t = (k) => (isFa ? T.fa[k] : T.en[k]) || k;
@@ -315,9 +419,27 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     if (text !== undefined && text !== null) n.textContent = String(text);
     return n;
   };
+  const phoneEl = (raw) => {
+    const bdi = document.createElement("bdi");
+    bdi.dir = "ltr";
+    bdi.className = "phone";
+    bdi.textContent = String(raw || "");
+    return bdi;
+  };
+  const looksLikePhone = (s) => {
+    const clean = String(s || "").trim();
+    if (!clean) return false;
+    return /^[+\d۰-۹٠-٩][\d۰-۹٠-٩\s\-()]{2,}$/.test(clean);
+  };
+  const sanitizeDial = (s) => {
+    const map = { "۰":"0","۱":"1","۲":"2","۳":"3","۴":"4","۵":"5","۶":"6","۷":"7","۸":"8","۹":"9","٠":"0","١":"1","٢":"2","٣":"3","٤":"4","٥":"5","٦":"6","٧":"7","٨":"8","٩":"9" };
+    return String(s || "").replace(/[۰-۹٠-٩]/g, (c) => map[c] || c).replace(/[^\d+]/g, "");
+  };
   const safeUrl = (raw) => {
     try {
-      const u = new URL(raw.startsWith("http") ? raw : "https://" + raw);
+      const s = String(raw || "").trim().replace(/[.,;:!?)\]}،؛؟»«]+$/, "");
+      if (!s) return null;
+      const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s);
       return (u.protocol === "http:" || u.protocol === "https:") ? u.href : null;
     } catch { return null; }
   };
@@ -329,6 +451,29 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
   const toast = (msg) => {
     const n = $("toast"); n.textContent = msg; n.classList.remove("hidden");
     clearTimeout(toast._t); toast._t = setTimeout(() => n.classList.add("hidden"), 2400);
+  };
+  const showLiveAlert = (title, body, onClick, isAlert) => {
+    const stack = $("liveStack");
+    const card = el("div", "live-toast");
+    const head = el("div", "live-toast-head");
+    const label = el("span", null, title);
+    const close = el("button", "ghost", "×");
+    close.style.padding = "0 6px";
+    close.onclick = (e) => { e.stopPropagation(); card.remove(); };
+    head.appendChild(label); head.appendChild(close);
+    card.appendChild(head);
+    card.appendChild(el("div", "live-toast-body", body));
+    card.onclick = () => { card.remove(); if (onClick) onClick(); };
+    stack.prepend(card);
+    while (stack.children.length > 4) stack.lastChild.remove();
+    setTimeout(() => { if (card.parentNode) card.remove(); }, 9000);
+    if (browserNotifsEnabled && "Notification" in window && Notification.permission === "granted") {
+      try {
+        const n = new Notification(title, { body: String(body || "").slice(0, 180) });
+        n.onclick = () => { window.focus(); if (onClick) onClick(); n.close(); };
+      } catch {}
+    }
+    if (isAlert && activeTab === "notifications") loadNotifications();
   };
 
   async function api(path, opts = {}) {
@@ -363,6 +508,12 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     $("threadPinBtn").textContent = t("pin");
     $("threadExportBtn").textContent = t("exp");
     $("threadDeleteBtn").textContent = t("del");
+    $("threadAskAiBtn").textContent = "✨ " + t("askAiChat");
+    $("threadCallLink").textContent = "📞 " + t("call");
+    $("threadAiTitle").textContent = t("askAiChat");
+    $("threadAiDraft").placeholder = t("aiHint");
+    $("threadAiSendBtn").textContent = t("send");
+    $("threadAiStopBtn").textContent = t("stop");
     $("aiNewTopicBtn").textContent = "+ " + t("aiNew");
     $("aiDraft").placeholder = t("aiHint");
     $("aiSendBtn").textContent = t("send");
@@ -378,13 +529,15 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
 
   function appendLinkifiedText(parent, rawText) {
     const text = String(rawText || "");
-    const re = /(https?:\/\/[^\s<>()]+|www\.[^\s<>()]+)/gi;
+    const re = /(https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|(?<![@\w/.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|ir|org|net|io|me|co|app|info|biz|ai|gov|edu|shop|store|online|site|xyz|ly|gg|dev|tech|tv|news|blog|club|link|click|cc|be|uk|de|fr|ru|tr|ae)(?::\d{2,5})?(?:\/[^\s<>"'\])،؛؟«»]*)?)/gi;
     let last = 0, m;
     while ((m = re.exec(text)) !== null) {
       if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
       const href = safeUrl(m[0]);
       if (href) {
-        const a = el("a", null, m[0]); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+        const a = el("a", null, m[0]);
+        a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.dir = "ltr";
+        a.onclick = (e) => e.stopPropagation();
         parent.appendChild(a);
       } else {
         parent.appendChild(document.createTextNode(m[0]));
@@ -417,7 +570,15 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     });
   }
 
+  function autoGrowTextarea(ta) {
+    ta.style.height = "auto";
+    ta.style.height = Math.min(190, Math.max(64, ta.scrollHeight)) + "px";
+  }
+
   function showLogin() {
+    eventsInitialized = false;
+    lastSmsId = 0; lastNotifId = 0;
+    if (scanPollTimer) { clearInterval(scanPollTimer); scanPollTimer = null; }
     $("appView").classList.add("hidden");
     $("loginView").classList.remove("hidden");
     $("pinInput").focus();
@@ -427,15 +588,17 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     $("appView").classList.remove("hidden");
     applyLangAndLabels();
     refreshAll();
+    pollLiveEvents();
   }
 
   function switchTab(tab) {
     activeTab = tab;
     document.querySelectorAll("#navBar button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    ["messages","search","notifications","ai","schedule","settings"].forEach((id) => {
+    ["messages","categories","search","notifications","ai","schedule","settings"].forEach((id) => {
       $("tab-" + id).classList.toggle("hidden", id !== tab);
     });
     if (tab === "messages") loadConversations();
+    if (tab === "categories") loadCategoriesScreen();
     if (tab === "notifications") loadNotifications();
     if (tab === "ai") loadAiTopics();
     if (tab === "schedule") loadScheduleAndWatches();
@@ -443,7 +606,7 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
   }
 
   async function refreshAll() {
-    await Promise.allSettled([loadStatus(), loadConversations(), loadQuickReplies()]);
+    await Promise.allSettled([loadStatus(), loadConversations(), loadQuickReplies(), loadCategoriesCache()]);
   }
 
   async function loadStatus() {
@@ -453,8 +616,47 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       const ram = Math.round(tel.ramUsedPercent || 0);
       const cpu = Math.round(tel.cpuUsagePercent || 0);
       const tmp = (tel.temperatureCelsius || 0).toFixed(1);
-      const p = $("telemetryPill");
-      p.textContent = "RAM " + ram + "% • CPU " + cpu + "% • " + tmp + "°C";
+      $("telemetryPill").textContent = "RAM " + ram + "% • CPU " + cpu + "% • " + tmp + "°C";
+    } catch {}
+  }
+
+  async function pollLiveEvents() {
+    if (!authToken) return;
+    try {
+      const q = "?lastSmsId=" + encodeURIComponent(lastSmsId) + "&lastNotifId=" + encodeURIComponent(lastNotifId);
+      const d = await api("/api/events" + q);
+      if (d.maxSmsId > lastSmsId) lastSmsId = d.maxSmsId;
+      if (d.maxNotifId > lastNotifId) lastNotifId = d.maxNotifId;
+      if (!eventsInitialized) {
+        eventsInitialized = true;
+        return;
+      }
+      const smsList = d.newSms || [];
+      const notifList = d.newNotifications || [];
+      if (smsList.length) {
+        smsList.forEach((m) => {
+          showLiveAlert(
+            "💬 " + t("liveNewSms") + ": " + (m.displayName || m.address),
+            m.body,
+            () => { switchTab("messages"); openThread(m.threadId); },
+            false
+          );
+        });
+        if (activeTab === "messages") loadConversations();
+        if (currentThread && smsList.some((m) => m.threadId === currentThread.threadId)) {
+          openThread(currentThread.threadId);
+        }
+      }
+      if (notifList.length) {
+        notifList.forEach((n) => {
+          showLiveAlert(
+            "🔔 " + (n.appName || t("liveNewNotif")) + (n.senderOrTitle ? " • " + n.senderOrTitle : ""),
+            n.body,
+            () => { switchTab("notifications"); loadNotifications(); },
+            true
+          );
+        });
+      }
     } catch {}
   }
 
@@ -464,10 +666,22 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       quickReplies = Array.isArray(d.quickReplies) ? d.quickReplies : [];
       const bar = $("quickReplyBar"); bar.innerHTML = "";
       quickReplies.forEach((qr) => {
-        const b = el("button", "chip", qr);
-        b.onclick = () => { $("smsDraft").value = qr; $("smsDraft").focus(); };
+        const b = el("button", "chip bidi", qr);
+        b.onclick = () => {
+          $("smsDraft").value = qr;
+          $("draftCharCount").textContent = String(qr.length);
+          autoGrowTextarea($("smsDraft"));
+          $("smsDraft").focus();
+        };
         bar.appendChild(b);
       });
+    } catch {}
+  }
+
+  async function loadCategoriesCache() {
+    try {
+      const d = await api("/api/categories");
+      categoriesCache = d.categories || [];
     } catch {}
   }
 
@@ -480,12 +694,17 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     conversations.forEach((c) => {
       const card = el("div", "card" + (currentThread && currentThread.threadId === c.threadId ? " selected" : ""));
       const top = el("div", "card-row");
-      const name = (c.isPinned ? "📌 " : "") + (c.isReplyWatchActive ? "🔔 " : "") + c.displayName;
-      top.appendChild(el("div", "title", name));
+      const titleWrap = el("div", "title bidi");
+      if (c.isPinned) titleWrap.appendChild(document.createTextNode("📌 "));
+      if (c.isReplyWatchActive) titleWrap.appendChild(document.createTextNode("🔔 "));
+      titleWrap.appendChild(looksLikePhone(c.displayName) ? phoneEl(c.displayName) : document.createTextNode(c.displayName));
+      top.appendChild(titleWrap);
       top.appendChild(el("div", "meta", fmtTime(c.timestamp)));
       card.appendChild(top);
       const bot = el("div", "card-row");
-      bot.appendChild(el("div", "snippet", c.body || ""));
+      const sn = el("div", "snippet", c.body || "");
+      sn.dir = "auto";
+      bot.appendChild(sn);
       if (c.unreadCount > 0) bot.appendChild(el("span", "badge", c.unreadCount));
       card.appendChild(bot);
       card.onclick = () => openThread(c.threadId);
@@ -497,22 +716,46 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     const data = await api("/api/threads/" + threadId + "/messages");
     currentThread = data;
     $("tab-messages").classList.add("in-thread");
-    $("threadTitle").textContent = data.displayName || data.address || ("#" + threadId);
-    $("threadSub").textContent = data.address || "";
+    const tEl = $("threadTitle"); tEl.innerHTML = "";
+    const disp = data.displayName || data.address || ("#" + threadId);
+    tEl.appendChild(looksLikePhone(disp) ? phoneEl(disp) : document.createTextNode(disp));
+    const subEl = $("threadSub"); subEl.innerHTML = "";
+    if (data.address) subEl.appendChild(phoneEl(data.address));
+    const dial = sanitizeDial(data.address || "");
+    const callLink = $("threadCallLink");
+    if (dial.length >= 3) {
+      callLink.href = "tel:" + dial;
+      callLink.classList.remove("hidden");
+    } else {
+      callLink.classList.add("hidden");
+    }
+    $("threadCopyPhoneBtn").classList.toggle("hidden", !data.address);
+    $("threadAskAiBtn").classList.remove("hidden");
     const wb = $("threadWatchBtn");
     wb.textContent = data.isReplyWatchActive ? t("watching") : t("watch");
     wb.classList.toggle("active", !!data.isReplyWatchActive);
+
     const list = $("msgList"); list.innerHTML = "";
     const msgs = data.messages || [];
     if (!msgs.length) list.appendChild(el("div", "empty", t("noData")));
     msgs.forEach((m) => {
       const b = el("div", "bubble " + (m.isOutgoing ? "out" : "in"));
-      const txt = el("div");
+      if (m.categoryName) {
+        const badge = el("span", "badge " + (m.isAiAssigned ? "soft" : "ok"), (m.isAiAssigned ? "✨ " : "🏷 ") + m.categoryName);
+        badge.style.alignSelf = "flex-start";
+        badge.style.cursor = "pointer";
+        badge.onclick = () => openAssignCategoryModal(m.id, m.categoryId);
+        b.appendChild(badge);
+      }
+      const txt = el("div", "bubble-text");
+      txt.dir = "auto";
       appendLinkifiedText(txt, m.body);
       b.appendChild(txt);
       const foot = el("div", "bubble-actions");
       foot.appendChild(el("span", null, (m.isPinned ? "📌 " : "") + fmtTime(m.timestamp)));
       const acts = el("span");
+      const ct = el("button", null, "🏷 " + t("catAssign"));
+      ct.onclick = () => openAssignCategoryModal(m.id, m.categoryId);
       const cp = el("button", null, t("copy"));
       cp.onclick = () => navigator.clipboard?.writeText(m.body).then(() => toast(t("copied")));
       const fw = el("button", null, t("fwd"));
@@ -521,7 +764,7 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       pn.onclick = async () => { await api("/api/messages/" + m.id + "/pin", { method:"POST", body:JSON.stringify({ pinned: !m.isPinned }) }); openThread(threadId); };
       const dl = el("button", null, t("del"));
       dl.onclick = async () => { if (!confirm(t("confirmDel"))) return; await api("/api/messages/" + m.id, { method:"DELETE" }); openThread(threadId); };
-      [cp,fw,pn,dl].forEach((x) => acts.appendChild(x));
+      [ct,cp,fw,pn,dl].forEach((x) => acts.appendChild(x));
       foot.appendChild(acts);
       b.appendChild(foot);
       list.appendChild(b);
@@ -529,6 +772,47 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     list.scrollTop = list.scrollHeight;
     await api("/api/threads/" + threadId + "/read", { method:"POST" }).catch(()=>{});
     loadConversations();
+  }
+
+  function openAssignCategoryModal(smsId, currentCatId) {
+    showModal(t("catAssign"), async (box, close) => {
+      await loadCategoriesCache();
+      const chips = el("div", "chip-row");
+      categoriesCache.forEach((c) => {
+        const btn = el("button", "chip" + (c.id === currentCatId ? " active" : ""), c.name + " (" + c.messageCount + ")");
+        btn.onclick = async () => {
+          await api("/api/messages/" + smsId + "/category", { method:"POST", body:JSON.stringify({ categoryId: c.id }) });
+          toast(t("sent")); close();
+          if (currentThread) openThread(currentThread.threadId);
+          if (activeTab === "categories") loadCategoriesScreen();
+        };
+        chips.appendChild(btn);
+      });
+      box.appendChild(chips);
+      const newInp = el("input"); newInp.dir = "auto"; newInp.placeholder = t("catNew") + "...";
+      const row = el("div", "card-row");
+      if (currentCatId > 0) {
+        const rm = el("button", "danger", t("catRemove"));
+        rm.onclick = async () => {
+          await api("/api/messages/" + smsId + "/category", { method:"POST", body:JSON.stringify({ remove: true }) });
+          toast(t("sent")); close();
+          if (currentThread) openThread(currentThread.threadId);
+          if (activeTab === "categories") loadCategoriesScreen();
+        };
+        row.appendChild(rm);
+      }
+      const add = el("button", "primary", t("ok"));
+      add.onclick = async () => {
+        const name = newInp.value.trim(); if (!name) return;
+        await api("/api/messages/" + smsId + "/category", { method:"POST", body:JSON.stringify({ categoryName: name }) });
+        toast(t("sent")); close();
+        if (currentThread) openThread(currentThread.threadId);
+        if (activeTab === "categories") loadCategoriesScreen();
+      };
+      const cancel = el("button", "ghost", t("cancel")); cancel.onclick = close;
+      row.appendChild(cancel); row.appendChild(add);
+      box.appendChild(newInp); box.appendChild(row);
+    });
   }
 
   function showModal(title, builder) {
@@ -550,9 +834,9 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
 
   function openNewSmsModal(prefillBody = "") {
     showModal(prefillBody ? t("fwd") : t("newSms"), async (box, close) => {
-      const addr = el("input"); addr.placeholder = t("recipient");
-      const body = el("textarea"); body.rows = 3; body.placeholder = t("body"); body.value = prefillBody;
-      const list = el("div"); list.style.maxHeight = "150px"; list.style.overflowY = "auto"; list.style.display = "flex"; list.style.flexDirection = "column"; list.style.gap = "4px";
+      const addr = el("input"); addr.dir = "ltr"; addr.placeholder = t("recipient");
+      const body = el("textarea"); body.dir = "auto"; body.rows = 4; body.placeholder = t("body"); body.value = prefillBody;
+      const list = el("div"); list.style.maxHeight = "160px"; list.style.overflowY = "auto"; list.style.display = "flex"; list.style.flexDirection = "column"; list.style.gap = "4px";
       const row = el("div", "card-row");
       const cancel = el("button", "ghost", t("cancel")); cancel.onclick = close;
       const ok = el("button", "primary", t("send"));
@@ -566,8 +850,11 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       box.appendChild(addr); box.appendChild(body); box.appendChild(list); box.appendChild(row);
       const contacts = await ensureContacts();
       contacts.slice(0, 40).forEach((c) => {
-        const b = el("button", "ghost", c.displayName + " (" + c.phoneNumber + ")");
+        const b = el("button", "ghost bidi");
         b.style.textAlign = "start";
+        b.appendChild(document.createTextNode(c.displayName + " ("));
+        b.appendChild(phoneEl(c.phoneNumber));
+        b.appendChild(document.createTextNode(")"));
         b.onclick = () => { addr.value = c.phoneNumber; };
         list.appendChild(b);
       });
@@ -577,9 +864,9 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
 
   function openScheduleModal(defaultAddr = "", defaultThreadId = 0) {
     showModal(t("schedule"), (box, close) => {
-      const addr = el("input"); addr.placeholder = t("recipient"); addr.value = defaultAddr;
-      const body = el("textarea"); body.rows = 3; body.placeholder = t("body");
-      const dt = el("input"); dt.type = "datetime-local";
+      const addr = el("input"); addr.dir = "ltr"; addr.placeholder = t("recipient"); addr.value = defaultAddr;
+      const body = el("textarea"); body.dir = "auto"; body.rows = 4; body.placeholder = t("body");
+      const dt = el("input"); dt.type = "datetime-local"; dt.dir = "ltr";
       const soon = new Date(Date.now() + 3600000);
       dt.value = new Date(soon.getTime() - soon.getTimezoneOffset()*60000).toISOString().slice(0,16);
       const row = el("div", "card-row");
@@ -597,6 +884,156 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     });
   }
 
+  // Categories Tab
+  async function loadCategoriesScreen() {
+    const area = $("categoriesArea");
+    const [catsData, msgsData, scanSt] = await Promise.all([
+      api("/api/categories"),
+      api("/api/categories/messages" + (selectedCategoryId > 0 ? "?categoryId=" + selectedCategoryId : "")),
+      api("/api/categories/scan/status")
+    ]);
+    categoriesCache = catsData.categories || [];
+    const msgs = msgsData.messages || [];
+    area.innerHTML = "";
+
+    // Batch Scan Card
+    const scanCard = el("div", "setting-card");
+    scanCard.appendChild(el("div", "title", t("catScanTitle")));
+    const scanRow = el("div", "chip-row");
+    const rangeSel = el("select");
+    [["7",t("range7")],["30",t("range30")],["90",t("range90")],["0",t("rangeAll")]].forEach(([v,lbl]) => {
+      const o = el("option", null, lbl); o.value = v; rangeSel.appendChild(o);
+    });
+    rangeSel.value = "30";
+    const reclLabel = el("label");
+    reclLabel.style.display = "flex"; reclLabel.style.alignItems = "center"; reclLabel.style.gap = "6px"; reclLabel.style.fontSize = ".84rem";
+    const reclCb = el("input"); reclCb.type = "checkbox";
+    reclLabel.appendChild(reclCb); reclLabel.appendChild(document.createTextNode(t("catReclassify")));
+    const scanBtn = el("button", scanSt.isRunning ? "danger" : "primary", scanSt.isRunning ? t("catStopBtn") : t("catScanBtn"));
+    scanBtn.onclick = async () => {
+      if (scanSt.isRunning) {
+        await api("/api/categories/scan/stop", { method:"POST" });
+      } else {
+        const days = Number(rangeSel.value) || 0;
+        const now = Date.now();
+        const startMs = days > 0 ? now - days * 86400000 : 0;
+        await api("/api/categories/scan", { method:"POST", body:JSON.stringify({ startMs, endMs: now, reclassifyExisting: reclCb.checked }) });
+      }
+      startScanPolling();
+      loadCategoriesScreen();
+    };
+    scanRow.appendChild(rangeSel); scanRow.appendChild(reclLabel); scanRow.appendChild(scanBtn);
+    scanCard.appendChild(scanRow);
+
+    if (scanSt.isRunning || scanSt.totalCount > 0 || scanSt.lastMessage) {
+      const bar = el("div", "progress-bar");
+      const fill = el("div"); fill.style.width = Math.round((scanSt.progress || 0) * 100) + "%";
+      bar.appendChild(fill);
+      scanCard.appendChild(bar);
+      const info = scanSt.isRunning
+        ? (scanSt.processedCount + " / " + scanSt.totalCount + " (✓ " + scanSt.assignedCount + ", • " + scanSt.skippedCount + ", ! " + scanSt.errorCount + ")")
+        : (scanSt.lastMessage || "");
+      if (info) scanCard.appendChild(el("div", "meta", info));
+    }
+    if (scanSt.isRunning) startScanPolling();
+    else if (scanPollTimer) { clearInterval(scanPollTimer); scanPollTimer = null; }
+    area.appendChild(scanCard);
+
+    // Filter chips & Create category button
+    const chipBar = el("div", "chip-row");
+    const allChip = el("button", "chip" + (selectedCategoryId === 0 ? " active" : ""), t("catAll"));
+    allChip.onclick = () => { selectedCategoryId = 0; loadCategoriesScreen(); };
+    chipBar.appendChild(allChip);
+    categoriesCache.forEach((c) => {
+      const btn = el("button", "chip" + (selectedCategoryId === c.id ? " active" : ""), (c.isAiCreated ? "✨ " : "") + c.name + " (" + c.messageCount + ")");
+      btn.onclick = () => { selectedCategoryId = c.id; loadCategoriesScreen(); };
+      chipBar.appendChild(btn);
+    });
+    const addBtn = el("button", "primary", "+ " + t("catNew"));
+    addBtn.onclick = () => openCategoryFormModal(null);
+    chipBar.appendChild(addBtn);
+    if (selectedCategoryId > 0) {
+      const cur = categoriesCache.find((c) => c.id === selectedCategoryId);
+      if (cur) {
+        const rn = el("button", "ghost", t("catRename"));
+        rn.onclick = () => openCategoryFormModal(cur);
+        const dl = el("button", "danger", t("del"));
+        dl.onclick = async () => {
+          if (!confirm(t("confirmDel"))) return;
+          await api("/api/categories/" + cur.id, { method:"DELETE" });
+          selectedCategoryId = 0; loadCategoriesScreen();
+        };
+        chipBar.appendChild(rn); chipBar.appendChild(dl);
+      }
+    }
+    area.appendChild(chipBar);
+
+    if (!msgs.length) {
+      area.appendChild(el("div", "empty", t("noData")));
+      return;
+    }
+    msgs.forEach((m) => {
+      const c = el("div", "card");
+      const top = el("div", "card-row");
+      const who = el("div", "title bidi");
+      who.appendChild(looksLikePhone(m.displayName) ? phoneEl(m.displayName) : document.createTextNode(m.displayName));
+      top.appendChild(who);
+      const right = el("span", "chip-row");
+      right.appendChild(el("span", "badge " + (m.isAiAssigned ? "soft" : "ok"), (m.isAiAssigned ? t("catAi") + ": " : "") + m.categoryName));
+      right.appendChild(el("span", "meta", fmtTime(m.timestamp)));
+      top.appendChild(right);
+      c.appendChild(top);
+      const bodyEl = el("div", "bubble-text"); bodyEl.dir = "auto";
+      appendLinkifiedText(bodyEl, m.body);
+      c.appendChild(bodyEl);
+      if (m.reason) c.appendChild(el("div", "meta bidi", m.reason));
+      const acts = el("div", "bubble-actions");
+      acts.appendChild(el("span"));
+      const btns = el("span");
+      const rm = el("button", "danger", t("catRemove"));
+      rm.onclick = async (e) => {
+        e.stopPropagation();
+        await api("/api/messages/" + m.smsId + "/category", { method:"POST", body:JSON.stringify({ remove: true }) });
+        loadCategoriesScreen();
+      };
+      btns.appendChild(rm);
+      acts.appendChild(btns);
+      c.appendChild(acts);
+      c.onclick = () => { switchTab("messages"); openThread(m.threadId); };
+      area.appendChild(c);
+    });
+  }
+
+  function startScanPolling() {
+    if (scanPollTimer) return;
+    scanPollTimer = setInterval(async () => {
+      if (!authToken || activeTab !== "categories") { clearInterval(scanPollTimer); scanPollTimer = null; return; }
+      loadCategoriesScreen();
+    }, 2000);
+  }
+
+  function openCategoryFormModal(existing) {
+    showModal(existing ? t("catRename") : t("catNew"), (box, close) => {
+      const name = el("input"); name.dir = "auto"; name.placeholder = t("catName"); name.value = existing ? existing.name : "";
+      const desc = el("textarea"); desc.dir = "auto"; desc.rows = 2; desc.placeholder = t("catDesc"); desc.value = existing ? (existing.description || "") : "";
+      const row = el("div", "card-row");
+      const cancel = el("button", "ghost", t("cancel")); cancel.onclick = close;
+      const ok = el("button", "primary", t("save"));
+      ok.onclick = async () => {
+        if (!name.value.trim()) return;
+        if (existing) {
+          await api("/api/categories/" + existing.id, { method:"PUT", body:JSON.stringify({ name: name.value.trim(), description: desc.value.trim() }) });
+        } else {
+          await api("/api/categories", { method:"POST", body:JSON.stringify({ name: name.value.trim(), description: desc.value.trim() }) });
+        }
+        toast(t("sent")); close(); loadCategoriesScreen();
+      };
+      row.appendChild(cancel); row.appendChild(ok);
+      box.appendChild(name); box.appendChild(desc); box.appendChild(row);
+    });
+  }
+
+  // Search
   async function runSearch() {
     const q = $("searchInput").value.trim();
     const params = new URLSearchParams({
@@ -609,10 +1046,12 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     hits.forEach((r) => {
       const c = el("div", "card");
       const top = el("div", "card-row");
-      top.appendChild(el("div", "title", "[" + r.source + "] " + r.senderDisplayName));
+      const tWrap = el("div", "title bidi", "[" + r.source + "] ");
+      tWrap.appendChild(looksLikePhone(r.senderDisplayName) ? phoneEl(r.senderDisplayName) : document.createTextNode(r.senderDisplayName));
+      top.appendChild(tWrap);
       top.appendChild(el("div", "meta", fmtTime(r.timestamp)));
       c.appendChild(top);
-      const sn = el("div", "snippet"); appendLinkifiedText(sn, r.body); c.appendChild(sn);
+      const sn = el("div", "snippet"); sn.dir = "auto"; appendLinkifiedText(sn, r.body); c.appendChild(sn);
       if (r.source === "SMS" && r.threadId > 0) {
         c.onclick = () => { switchTab("messages"); openThread(r.threadId); };
       }
@@ -620,6 +1059,7 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     });
   }
 
+  // Notifications with extracted URL chips
   async function loadNotifications() {
     const p = new URLSearchParams({
       q: $("notifQuery").value.trim(),
@@ -633,13 +1073,29 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     list.forEach((n) => {
       const c = el("div", "card");
       const top = el("div", "card-row");
-      top.appendChild(el("div", "title", (n.appName || "") + " • " + (n.senderOrTitle || "")));
+      top.appendChild(el("div", "title bidi", (n.appName || "") + (n.senderOrTitle ? " • " + n.senderOrTitle : "")));
       const right = el("span"); right.style.display = "flex"; right.style.gap = "6px"; right.style.alignItems = "center";
       if (!n.isRead) right.appendChild(el("span", "badge", "●"));
       right.appendChild(el("span", "meta", fmtTime(n.timestamp)));
       top.appendChild(right);
       c.appendChild(top);
-      const b = el("div"); appendLinkifiedText(b, n.body); c.appendChild(b);
+      const b = el("div", "bubble-text"); b.dir = "auto"; appendLinkifiedText(b, n.body); c.appendChild(b);
+
+      // Render extracted clickable URL chips
+      const rawUrls = Array.isArray(n.urls) && n.urls.length
+        ? n.urls
+        : String(n.extractedUrls || "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+      const uniqueUrls = [...new Set(rawUrls.map(safeUrl).filter(Boolean))];
+      if (uniqueUrls.length) {
+        const linkRow = el("div", "link-row");
+        uniqueUrls.forEach((u) => {
+          const a = el("a", "link-chip", "🔗 " + u.replace(/^https?:\/\//i, "").slice(0, 48));
+          a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; a.dir = "ltr";
+          linkRow.appendChild(a);
+        });
+        c.appendChild(linkRow);
+      }
+
       const acts = el("div", "bubble-actions");
       acts.appendChild(el("span", "meta", n.category));
       const btns = el("span");
@@ -657,13 +1113,48 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     });
   }
 
+  // Thread AI Drawer
+  function openThreadAiDrawer() {
+    if (!currentThread) return;
+    $("threadAiSub").textContent = currentThread.displayName || currentThread.address || ("#" + currentThread.threadId);
+    $("threadAiDrawerBg").classList.remove("hidden");
+    $("threadAiDraft").focus();
+  }
+  async function sendThreadAiAsk() {
+    if (!currentThread) return;
+    const q = $("threadAiDraft").value.trim(); if (!q) return;
+    $("threadAiDraft").value = "";
+    $("threadAiStopBtn").classList.remove("hidden");
+    const list = $("threadAiMsgList");
+    const userB = el("div", "bubble out");
+    const ut = el("div", "bubble-text", q); ut.dir = "auto"; userB.appendChild(ut);
+    list.appendChild(userB); list.scrollTop = list.scrollHeight;
+    try {
+      const r = await api("/api/ai/ask", {
+        method:"POST",
+        body:JSON.stringify({ topicId: threadAiTopicId, threadId: currentThread.threadId, question: q, includeNotifications: false })
+      });
+      threadAiTopicId = r.topicId || threadAiTopicId;
+      const ab = el("div", "bubble in");
+      const at = el("div", "bubble-text"); at.dir = "auto"; appendLinkifiedText(at, r.answer || r.summary || "");
+      ab.appendChild(at); list.appendChild(ab); list.scrollTop = list.scrollHeight;
+    } catch (e) {
+      const eb = el("div", "bubble in");
+      eb.appendChild(el("div", "bubble-text", "Error: " + e.message));
+      list.appendChild(eb);
+    } finally {
+      $("threadAiStopBtn").classList.add("hidden");
+    }
+  }
+
+  // General AI Tab
   async function loadAiTopics() {
     const d = await api("/api/ai/topics");
     const list = $("aiTopicsList"); list.innerHTML = "";
     (d.topics || []).forEach((tp) => {
       const c = el("div", "card" + (activeTopicId === tp.id ? " selected" : ""));
       const row = el("div", "card-row");
-      row.appendChild(el("div", "title", tp.title));
+      row.appendChild(el("div", "title bidi", tp.title));
       const del = el("button", "danger", "×");
       del.onclick = async (e) => { e.stopPropagation(); await api("/api/ai/topics/" + tp.id, { method:"DELETE" }); if (activeTopicId === tp.id) { activeTopicId = 0; $("aiMsgList").innerHTML = ""; } loadAiTopics(); };
       row.appendChild(del);
@@ -673,38 +1164,41 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
       list.appendChild(c);
     });
   }
-
   async function loadAiTopicMessages(topicId) {
     activeTopicId = topicId;
     const d = await api("/api/ai/topics/" + topicId);
     const list = $("aiMsgList"); list.innerHTML = "";
     (d.messages || []).forEach((m) => {
       const b = el("div", "bubble " + (m.role === "USER" ? "out" : "in"));
-      appendLinkifiedText(b, m.text);
+      const txt = el("div", "bubble-text"); txt.dir = "auto"; appendLinkifiedText(txt, m.text);
+      b.appendChild(txt);
       list.appendChild(b);
     });
     list.scrollTop = list.scrollHeight;
   }
-
   async function sendAiAsk() {
     const q = $("aiDraft").value.trim(); if (!q) return;
     $("aiDraft").value = "";
     $("aiStopBtn").classList.remove("hidden");
     const list = $("aiMsgList");
-    const userB = el("div", "bubble out"); userB.textContent = q; list.appendChild(userB);
-    list.scrollTop = list.scrollHeight;
+    const userB = el("div", "bubble out");
+    const ut = el("div", "bubble-text", q); ut.dir = "auto"; userB.appendChild(ut);
+    list.appendChild(userB); list.scrollTop = list.scrollHeight;
     try {
       const r = await api("/api/ai/ask", { method:"POST", body:JSON.stringify({ topicId: activeTopicId, question: q }) });
       activeTopicId = r.topicId || activeTopicId;
       await loadAiTopics();
       await loadAiTopicMessages(activeTopicId);
     } catch (e) {
-      const errB = el("div", "bubble in"); errB.textContent = "Error: " + e.message; list.appendChild(errB);
+      const errB = el("div", "bubble in");
+      errB.appendChild(el("div", "bubble-text", "Error: " + e.message));
+      list.appendChild(errB);
     } finally {
       $("aiStopBtn").classList.add("hidden");
     }
   }
 
+  // Scheduled & Reply Watches
   async function loadScheduleAndWatches() {
     const [sch, rw] = await Promise.all([api("/api/scheduled"), api("/api/reply-watches")]);
     const area = $("scheduleArea"); area.innerHTML = "";
@@ -717,12 +1211,17 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     (rw.watches || []).forEach((w) => {
       const c = el("div", "card");
       const r = el("div", "card-row");
-      r.appendChild(el("div", "title", w.displayName + " (" + w.address + ")"));
+      const title = el("div", "title bidi");
+      title.appendChild(looksLikePhone(w.displayName) ? phoneEl(w.displayName) : document.createTextNode(w.displayName));
+      title.appendChild(document.createTextNode(" ("));
+      title.appendChild(phoneEl(w.address));
+      title.appendChild(document.createTextNode(")"));
+      r.appendChild(title);
       const stop = el("button", "danger", t("stop"));
       stop.onclick = async () => { await api("/api/reply-watches/" + w.threadId, { method:"DELETE" }); loadScheduleAndWatches(); };
       r.appendChild(stop);
       c.appendChild(r);
-      if (w.hasReceivedReply) c.appendChild(el("div", "badge warn", w.lastReplyBody || "Unread reply!"));
+      if (w.hasReceivedReply) c.appendChild(el("div", "badge danger bidi", w.lastReplyBody || "Unread reply!"));
       area.appendChild(c);
     });
 
@@ -730,16 +1229,19 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     (sch.items || []).forEach((it) => {
       const c = el("div", "card");
       const r = el("div", "card-row");
-      r.appendChild(el("div", "title", it.displayName + " — " + it.status));
+      const tEl = el("div", "title bidi");
+      tEl.appendChild(looksLikePhone(it.displayName) ? phoneEl(it.displayName) : document.createTextNode(it.displayName));
+      tEl.appendChild(document.createTextNode(" — " + it.status));
+      r.appendChild(tEl);
       r.appendChild(el("div", "meta", fmtTime(it.scheduledAtMs)));
       c.appendChild(r);
-      c.appendChild(el("div", "snippet", it.body));
+      const sn = el("div", "snippet", it.body); sn.dir = "auto"; c.appendChild(sn);
       const acts = el("div", "bubble-actions");
       const btns = el("span");
       if (it.status === "PENDING") {
-        const sn = el("button", "primary", t("sendNow"));
-        sn.onclick = async () => { await api("/api/scheduled/" + it.id + "/send-now", { method:"POST" }); loadScheduleAndWatches(); };
-        btns.appendChild(sn);
+        const sBtn = el("button", "primary", t("sendNow"));
+        sBtn.onclick = async () => { await api("/api/scheduled/" + it.id + "/send-now", { method:"POST" }); loadScheduleAndWatches(); };
+        btns.appendChild(sBtn);
       }
       const dl = el("button", "danger", t("del"));
       dl.onclick = async () => { await api("/api/scheduled/" + it.id, { method:"DELETE" }); loadScheduleAndWatches(); };
@@ -750,49 +1252,248 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     });
   }
 
+  // Full Settings Editor
+  function mkToggle(label, checked) {
+    const row = el("label", "setting-row");
+    row.appendChild(el("span", null, label));
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = !!checked;
+    row.appendChild(cb);
+    return { row, cb };
+  }
+  function mkField(label, inputEl) {
+    const wrap = el("label", "field");
+    wrap.appendChild(el("span", null, label));
+    wrap.appendChild(inputEl);
+    return wrap;
+  }
+  function mkSelect(options, value) {
+    const s = el("select");
+    options.forEach(([v,l]) => { const o = el("option", null, l); o.value = v; s.appendChild(o); });
+    s.value = value;
+    return s;
+  }
+
   async function loadSettings() {
     const [s, st] = await Promise.all([api("/api/settings"), api("/api/status")]);
     const area = $("settingsArea"); area.innerHTML = "";
     const grid = el("div", "grid");
 
+    // 1. General & Appearance
     const gen = el("div", "setting-card");
-    gen.appendChild(el("div", "title", "General"));
-    const langSel = el("select");
-    [["SYSTEM","System"],["PERSIAN","فارسی"],["ENGLISH","English"]].forEach(([v,l]) => { const o=el("option",null,l); o.value=v; langSel.appendChild(o); });
-    langSel.value = s.language;
-    const sortSel = el("select");
-    [["UNREAD_FIRST",t("sortUnread")],["NEWEST_FIRST",t("sortNewest")],["OLDEST_FIRST",t("sortOldest")],["NAME_ASC",t("sortName")]].forEach(([v,l]) => { const o=el("option",null,l); o.value=v; sortSel.appendChild(o); });
-    sortSel.value = s.smsSortOrder;
+    gen.appendChild(el("div", "title", t("secGeneral")));
+    const langSel = mkSelect([["SYSTEM","System"],["PERSIAN","فارسی"],["ENGLISH","English"]], s.language);
+    const calSel = mkSelect([["AUTO","Auto"],["PERSIAN_JALALI","Jalali / شمسی"],["GREGORIAN","Gregorian / میلادی"]], s.calendarPreference);
+    const themeSel = mkSelect([["SYSTEM","System"],["LIGHT","Light"],["DARK","Dark"]], s.themeMode);
+    const sortSel = mkSelect([["UNREAD_FIRST",t("sortUnread")],["NEWEST_FIRST",t("sortNewest")],["OLDEST_FIRST",t("sortOldest")],["NAME_ASC",t("sortName")]], s.smsSortOrder);
+    const dynTog = mkToggle("Dynamic Color", s.dynamicColor);
     const saveGen = el("button", "primary", t("save"));
     saveGen.onclick = async () => {
-      await api("/api/settings", { method:"POST", body:JSON.stringify({ language: langSel.value, smsSortOrder: sortSel.value }) });
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        language: langSel.value, calendarPreference: calSel.value, themeMode: themeSel.value,
+        smsSortOrder: sortSel.value, dynamicColor: dynTog.cb.checked
+      })});
       isFa = langSel.value === "PERSIAN" || (langSel.value === "SYSTEM" && isFa);
+      if (themeSel.value === "DARK") { theme = "dark"; document.documentElement.setAttribute("data-theme", "dark"); }
+      else if (themeSel.value === "LIGHT") { theme = "light"; document.documentElement.setAttribute("data-theme", "light"); }
       applyLangAndLabels(); toast(t("sent"));
     };
-    gen.appendChild(langSel); gen.appendChild(sortSel); gen.appendChild(saveGen);
+    gen.appendChild(mkField("Language / زبان", langSel));
+    gen.appendChild(mkField("Calendar / تقویم", calSel));
+    gen.appendChild(mkField("Theme / پوسته", themeSel));
+    gen.appendChild(mkField("SMS Sort / مرتب‌سازی", sortSel));
+    gen.appendChild(dynTog.row);
+    gen.appendChild(saveGen);
     grid.appendChild(gen);
 
+    // 2. Notifications & Filters
+    const notif = el("div", "setting-card");
+    notif.appendChild(el("div", "title", t("secNotif")));
+    const capTog = mkToggle("Capture Notifications / ذخیره اعلان‌ها", s.captureNotifications);
+    const smsNTog = mkToggle("SMS Notifications / اعلان پیامک", s.smsNotificationsEnabled);
+    const prevTog = mkToggle("Show Preview Text / نمایش متن پیام", s.showNotificationPreviewText);
+    const vibTog = mkToggle("Vibrate / لرزش", s.notificationVibrate);
+    const otpTog = mkToggle("Auto-copy OTP / کپی خودکار کد", s.autoCopyOtp);
+    const pkgArea = el("textarea"); pkgArea.rows = 2; pkgArea.dir = "ltr"; pkgArea.value = (s.blockedNotificationPackages || []).join("\n");
+    const kwArea = el("textarea"); kwArea.rows = 2; kwArea.dir = "auto"; kwArea.value = (s.blockedNotificationKeywords || []).join("\n");
+    const saveNotif = el("button", "primary", t("save"));
+    saveNotif.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        captureNotifications: capTog.cb.checked,
+        smsNotificationsEnabled: smsNTog.cb.checked,
+        showNotificationPreviewText: prevTog.cb.checked,
+        notificationVibrate: vibTog.cb.checked,
+        autoCopyOtp: otpTog.cb.checked,
+        blockedNotificationPackages: pkgArea.value.split("\n").map((x)=>x.trim()).filter(Boolean),
+        blockedNotificationKeywords: kwArea.value.split("\n").map((x)=>x.trim()).filter(Boolean)
+      })});
+      toast(t("sent"));
+    };
+    notif.appendChild(capTog.row); notif.appendChild(smsNTog.row); notif.appendChild(prevTog.row);
+    notif.appendChild(vibTog.row); notif.appendChild(otpTog.row);
+    notif.appendChild(mkField("Blocked Packages (1/line)", pkgArea));
+    notif.appendChild(mkField("Blocked Keywords (1/line)", kwArea));
+    notif.appendChild(saveNotif);
+    grid.appendChild(notif);
+
+    // 3. Reply Watch
+    const rwCard = el("div", "setting-card");
+    rwCard.appendChild(el("div", "title", t("secWatch")));
+    const rwInt = el("input"); rwInt.type = "number"; rwInt.min = "1"; rwInt.max = "1440"; rwInt.dir = "ltr";
+    rwInt.value = String(s.replyWatchIntervalMinutes || 5);
+    const rwVib = mkToggle("Vibrate / لرزش", s.replyWatchVibrate);
+    const saveRw = el("button", "primary", t("save"));
+    saveRw.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        replyWatchIntervalMinutes: Math.max(1, Number(rwInt.value) || 5),
+        replyWatchVibrate: rwVib.cb.checked
+      })});
+      toast(t("sent"));
+    };
+    rwCard.appendChild(mkField("Interval (minutes)", rwInt));
+    rwCard.appendChild(rwVib.row);
+    rwCard.appendChild(saveRw);
+    grid.appendChild(rwCard);
+
+    // 4. Quick Replies
+    const qrCard = el("div", "setting-card");
+    qrCard.appendChild(el("div", "title", t("secQuick")));
+    const qrArea = el("textarea"); qrArea.rows = 5; qrArea.dir = "auto";
+    qrArea.value = (s.quickReplies || []).join("\n");
+    const qrBtns = el("div", "card-row");
+    const qrReset = el("button", "ghost", t("reset"));
+    qrReset.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({ resetQuickReplies: true }) });
+      await loadQuickReplies(); loadSettings(); toast(t("sent"));
+    };
+    const qrSave = el("button", "primary", t("save"));
+    qrSave.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        quickReplies: qrArea.value.split("\n").map((x)=>x.trim()).filter(Boolean)
+      })});
+      await loadQuickReplies(); toast(t("sent"));
+    };
+    qrBtns.appendChild(qrReset); qrBtns.appendChild(qrSave);
+    qrCard.appendChild(mkField("Templates (1 per line)", qrArea));
+    qrCard.appendChild(qrBtns);
+    grid.appendChild(qrCard);
+
+    // 5. Cloud AI (write-only API key!)
+    const cloudCard = el("div", "setting-card");
+    cloudCard.appendChild(el("div", "title", t("secCloudAi")));
+    cloudCard.appendChild(el("span", "badge " + (s.aiApiKeyConfigured ? "ok" : "warn"), s.aiApiKeyConfigured ? t("apiKeySet") : t("apiKeyMissing")));
+    const provSel = mkSelect([["OPENAI_COMPATIBLE","OpenAI Compatible"],["GEMINI_REST","Gemini REST"],["CUSTOM","Custom"]], s.aiProviderType);
+    const baseInp = el("input"); baseInp.dir = "ltr"; baseInp.value = s.aiBaseUrl || "";
+    const modelInp = el("input"); modelInp.dir = "ltr"; modelInp.value = s.aiModelName || "";
+    const keyInp = el("input"); keyInp.type = "password"; keyInp.dir = "ltr"; keyInp.autocomplete = "off";
+    keyInp.placeholder = s.aiApiKeyConfigured ? "•••••••• (unchanged)" : "API Key";
+    const ctxInp = el("input"); ctxInp.type = "number"; ctxInp.dir = "ltr"; ctxInp.min = "1024"; ctxInp.value = String(s.aiContextLimitTokens || 32000);
+    const maxOutInp = el("input"); maxOutInp.type = "number"; maxOutInp.dir = "ltr"; maxOutInp.min = "256"; maxOutInp.value = String(s.aiMaxOutputTokens || 4096);
+    const cloudBtns = el("div", "card-row");
+    const clrKey = el("button", "danger", t("clearKey"));
+    clrKey.onclick = async () => {
+      if (!confirm(t("confirmDel"))) return;
+      await api("/api/settings", { method:"POST", body:JSON.stringify({ clearAiApiKey: true }) });
+      loadSettings(); toast(t("sent"));
+    };
+    const saveCloud = el("button", "primary", t("save"));
+    saveCloud.onclick = async () => {
+      const payload = {
+        aiProviderType: provSel.value, aiBaseUrl: baseInp.value.trim(), aiModelName: modelInp.value.trim(),
+        aiContextLimitTokens: Number(ctxInp.value) || 32000, aiMaxOutputTokens: Number(maxOutInp.value) || 4096
+      };
+      if (keyInp.value.trim()) payload.aiApiKey = keyInp.value.trim();
+      await api("/api/settings", { method:"POST", body:JSON.stringify(payload) });
+      loadSettings(); toast(t("sent"));
+    };
+    cloudBtns.appendChild(clrKey); cloudBtns.appendChild(saveCloud);
+    cloudCard.appendChild(mkField("Provider", provSel));
+    cloudCard.appendChild(mkField("Base URL", baseInp));
+    cloudCard.appendChild(mkField("Model", modelInp));
+    cloudCard.appendChild(mkField("API Key (write-only)", keyInp));
+    cloudCard.appendChild(mkField("Context Tokens", ctxInp));
+    cloudCard.appendChild(mkField("Max Output Tokens", maxOutInp));
+    cloudCard.appendChild(cloudBtns);
+    grid.appendChild(cloudCard);
+
+    // 6. Local AI
+    const localCard = el("div", "setting-card");
+    localCard.appendChild(el("div", "title", t("secLocalAi")));
+    const modeSel = mkSelect([["CLOUD_WITH_LOCAL_FALLBACK","Cloud + Local Fallback"],["LOCAL_ONLY","Local Only"],["CLOUD_ONLY","Cloud Only"]], s.localAiMode);
+    const offInp = el("input"); offInp.type = "number"; offInp.min = "0"; offInp.max = "120"; offInp.dir = "ltr"; offInp.value = String(s.localAiIdleOffloadMinutes);
+    const modelOpts = (s.installedLocalModels || []).map((m) => [m.modelId, m.displayName]);
+    if (!modelOpts.length) modelOpts.push(["", "—"]);
+    const locModelSel = mkSelect(modelOpts, s.selectedLocalModelId || modelOpts[0][0]);
+    const saveLocal = el("button", "primary", t("save"));
+    saveLocal.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        localAiMode: modeSel.value,
+        localAiIdleOffloadMinutes: Number(offInp.value) || 0,
+        selectedLocalModelId: locModelSel.value
+      })});
+      toast(t("sent"));
+    };
+    localCard.appendChild(mkField("Mode", modeSel));
+    localCard.appendChild(mkField("Idle Offload (minutes, 0 = off)", offInp));
+    localCard.appendChild(mkField("Installed Model", locModelSel));
+    localCard.appendChild(saveLocal);
+    grid.appendChild(localCard);
+
+    // 7. Topic Categorization
+    const catCard = el("div", "setting-card");
+    catCard.appendChild(el("div", "title", t("secTopicCat")));
+    const catEn = mkToggle("Enable Auto-Categorization / فعال‌سازی", s.aiAutoCategorizeEnabled);
+    const catInc = mkToggle("Categorize Incoming SMS / پیامک‌های جدید", s.aiAutoCategorizeOnIncoming);
+    const catPrompt = el("textarea"); catPrompt.rows = 6; catPrompt.dir = "auto"; catPrompt.value = s.aiCategorizePrompt || "";
+    const catBtns = el("div", "card-row");
+    const catReset = el("button", "ghost", t("reset"));
+    catReset.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({ resetAiCategorizePrompt: true }) });
+      loadSettings(); toast(t("sent"));
+    };
+    const catSave = el("button", "primary", t("save"));
+    catSave.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        aiAutoCategorizeEnabled: catEn.cb.checked,
+        aiAutoCategorizeOnIncoming: catInc.cb.checked,
+        aiCategorizePrompt: catPrompt.value
+      })});
+      toast(t("sent"));
+    };
+    catBtns.appendChild(catReset); catBtns.appendChild(catSave);
+    catCard.appendChild(catEn.row); catCard.appendChild(catInc.row);
+    catCard.appendChild(mkField("Prompt / پرامپت", catPrompt));
+    catCard.appendChild(catBtns);
+    grid.appendChild(catCard);
+
+    // 8. Backup Settings
+    const bkCard = el("div", "setting-card");
+    bkCard.appendChild(el("div", "title", t("secBackup")));
+    const bkSms = mkToggle("Include SMS / شامل پیامک‌ها", s.backupIncludeSms);
+    const bkNotif = mkToggle("Include Alerts / شامل اعلان‌ها", s.backupIncludeNotifications);
+    const bkMode = mkSelect([["MANUAL","Manual"],["WIFI_ONLY","Wi-Fi Only"],["DAILY","Daily"]], s.backupSyncMode);
+    const saveBk = el("button", "primary", t("save"));
+    saveBk.onclick = async () => {
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        backupIncludeSms: bkSms.cb.checked,
+        backupIncludeNotifications: bkNotif.cb.checked,
+        backupSyncMode: bkMode.value
+      })});
+      toast(t("sent"));
+    };
+    bkCard.appendChild(bkSms.row); bkCard.appendChild(bkNotif.row);
+    bkCard.appendChild(mkField("Sync Mode", bkMode));
+    bkCard.appendChild(saveBk);
+    grid.appendChild(bkCard);
+
+    // 9. Read-only Status
     const statusCard = el("div", "setting-card");
-    statusCard.appendChild(el("div", "title", "Device Status"));
+    statusCard.appendChild(el("div", "title", t("secStatus")));
     statusCard.appendChild(el("div", "meta", "SMS Permissions: " + (st.hasSmsPermissions ? "ON" : "OFF")));
     statusCard.appendChild(el("div", "meta", "Default SMS App: " + (st.isDefaultSmsApp ? "ON" : "OFF")));
     statusCard.appendChild(el("div", "meta", "Notification Access: " + (st.isNotificationListenerEnabled ? "ON" : "OFF")));
+    statusCard.appendChild(el("div", "meta", "Cloud AI Ready: " + (st.isCloudAiConfigured ? "YES" : "NO")));
     statusCard.appendChild(el("div", "meta", "Local AI: " + (st.activeLocalModelName || "—")));
     grid.appendChild(statusCard);
-
-    const aiCard = el("div", "setting-card");
-    aiCard.appendChild(el("div", "title", "AI Mode & Offload"));
-    const modeSel = el("select");
-    [["CLOUD_WITH_LOCAL_FALLBACK","Cloud + Local Fallback"],["LOCAL_ONLY","Local Only"],["CLOUD_ONLY","Cloud Only"]].forEach(([v,l]) => { const o=el("option",null,l); o.value=v; modeSel.appendChild(o); });
-    modeSel.value = s.localAiMode;
-    const offInp = el("input"); offInp.type = "number"; offInp.min = "0"; offInp.max = "120"; offInp.value = String(s.localAiIdleOffloadMinutes);
-    const saveAi = el("button", "primary", t("save"));
-    saveAi.onclick = async () => {
-      await api("/api/settings", { method:"POST", body:JSON.stringify({ localAiMode: modeSel.value, localAiIdleOffloadMinutes: Number(offInp.value)||0 }) });
-      toast(t("sent"));
-    };
-    aiCard.appendChild(modeSel); aiCard.appendChild(offInp); aiCard.appendChild(saveAi);
-    grid.appendChild(aiCard);
 
     area.appendChild(grid);
   }
@@ -814,11 +1515,38 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
     theme = theme === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", theme);
   };
+  $("browserAlertsBtn").onclick = async () => {
+    if (!("Notification" in window)) { toast(t("browserAlertsOff")); return; }
+    if (browserNotifsEnabled) {
+      browserNotifsEnabled = false;
+      $("browserAlertsBtn").classList.remove("active");
+      toast(t("browserAlertsOff"));
+      return;
+    }
+    const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    browserNotifsEnabled = (perm === "granted");
+    $("browserAlertsBtn").classList.toggle("active", browserNotifsEnabled);
+    toast(browserNotifsEnabled ? t("browserAlertsOn") : t("browserAlertsOff"));
+  };
   document.querySelectorAll("#navBar button").forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   $("smsSortSelect").onchange = () => loadConversations();
   $("markAllSmsBtn").onclick = async () => { await api("/api/sms/read-all", { method:"POST" }); toast(t("sent")); loadConversations(); };
   $("newSmsBtn").onclick = () => openNewSmsModal();
   $("threadBackBtn").onclick = () => $("tab-messages").classList.remove("in-thread");
+  $("threadHeaderInfo").onclick = () => {
+    if (!currentThread || !currentThread.address) return;
+    navigator.clipboard?.writeText(currentThread.address).then(() => toast(t("phoneCopied")));
+  };
+  $("threadCopyPhoneBtn").onclick = () => {
+    if (!currentThread || !currentThread.address) return;
+    navigator.clipboard?.writeText(currentThread.address).then(() => toast(t("phoneCopied")));
+  };
+  $("threadAskAiBtn").onclick = () => openThreadAiDrawer();
+  $("threadAiCloseBtn").onclick = () => $("threadAiDrawerBg").classList.add("hidden");
+  $("threadAiDrawerBg").onclick = (e) => { if (e.target === $("threadAiDrawerBg")) $("threadAiDrawerBg").classList.add("hidden"); };
+  $("threadAiResetBtn").onclick = () => { threadAiTopicId = 0; $("threadAiMsgList").innerHTML = ""; $("threadAiDraft").focus(); };
+  $("threadAiSendBtn").onclick = () => sendThreadAiAsk();
+  $("threadAiStopBtn").onclick = async () => { await api("/api/ai/stop", { method:"POST" }); $("threadAiStopBtn").classList.add("hidden"); };
   $("threadWatchBtn").onclick = async () => {
     if (!currentThread) return;
     await api("/api/reply-watches/toggle", { method:"POST", body:JSON.stringify({ threadId: currentThread.threadId, address: currentThread.address, displayName: currentThread.displayName }) });
@@ -844,10 +1572,16 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
   };
   $("qrToggleBtn").onclick = () => $("quickReplyBar").classList.toggle("hidden");
   $("openScheduleBtn").onclick = () => openScheduleModal(currentThread?.address || "", currentThread?.threadId || 0);
+  $("smsDraft").addEventListener("input", () => {
+    $("draftCharCount").textContent = String($("smsDraft").value.length);
+    autoGrowTextarea($("smsDraft"));
+  });
   $("sendSmsBtn").onclick = async () => {
     const txt = $("smsDraft").value.trim();
     if (!currentThread || !txt) return;
     $("smsDraft").value = "";
+    $("draftCharCount").textContent = "0";
+    autoGrowTextarea($("smsDraft"));
     await api("/api/sms/send", { method:"POST", body:JSON.stringify({ threadId: currentThread.threadId, address: currentThread.address, body: txt }) });
     openThread(currentThread.threadId);
   };
@@ -867,6 +1601,7 @@ html[dir="ltr"] .bubble.in{align-self:flex-start}
 
   bindScrollToBottomButtons();
   setInterval(() => { if (authToken) loadStatus(); }, 8000);
+  setInterval(() => { if (authToken) pollLiveEvents(); }, 3000);
 })();
 </script>
 </body>

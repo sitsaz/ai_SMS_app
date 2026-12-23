@@ -306,14 +306,14 @@ class AiSearchClient(
         val model = settings.activeLocalModel
             ?: return@withContext Result.failure(IllegalStateException(if (isPersian) "ابتدا یک مدل لوکال دانلود یا انتخاب کنید." else "Download or select a local model first."))
         val sys = if (isPersian) {
-            "تو یک دستیار هوشمند فارسی‌زبان روی گوشی هستی. خیلی کوتاه پاسخ بده."
+            "تو یک دستیار هوشمند فارسی‌زبان روی گوشی هستی. پاسخ شفاف، کامل و طبیعی به زبان فارسی بنویس."
         } else {
-            "You are a compact on-device assistant. Reply briefly."
+            "You are an on-device assistant. Reply clearly, naturally, and completely."
         }
         val prompt = if (isPersian) {
-            "سلام! در یک جمله کوتاه بگو آماده‌ای و زبان فارسی را متوجه می‌شوی."
+            "سلام! در دو جمله روشن بگو آماده‌ای، زبان فارسی را متوجه می‌شوی و می‌توانی به سوال‌های پیامک‌ها کمک کنی."
         } else {
-            "Hi! Confirm in one short sentence that you are running locally and ready."
+            "Hi! Confirm in two clear sentences that you are running locally and ready to help analyze messages."
         }
         runner.generate(model, sys, prompt)
     }
@@ -331,10 +331,12 @@ class AiSearchClient(
             ?: return Result.failure(IllegalStateException(if (isPersian) "هیچ مدل لوکالی نصب نشده است." else "No local model installed."))
 
         val trimmedCtx = LocalModelPromptBudget.trimContextForLocalModel(contextPayload, model.contextTokens)
+        val isQwen3 = model.modelId.contains("qwen3", ignoreCase = true) || model.fileName.contains("qwen3", ignoreCase = true)
+        val noThinkSuffix = if (isQwen3) "\n/no_think" else ""
         val systemPrompt = if (isPersian) {
-            "تو یک دستیار هوشمند آفلاین برای تحلیل پیامک‌ها و اعلان‌ها هستی. پاسخ را به فارسی شفاف، دقیق و کوتاه با Markdown بنویس و هیچ تگ XML برنگردان."
+            "تو یک دستیار هوشمند آفلاین برای تحلیل پیامک‌ها و اعلان‌ها هستی. بر اساس داده‌های ارائه‌شده، به سوال کاربر پاسخی کامل، دقیق، نتیجه‌دار و ساختاریافته به زبان فارسی (با Markdown ساده) بده. پاسخ را نیمه‌کاره یا بیش از حد خلاصه نکن و هیچ تگ XML یا <think> برنگردان.$noThinkSuffix"
         } else {
-            "You are an offline mobile assistant analyzing SMS and notification messages. Reply clearly and concisely in Markdown without XML tags."
+            "You are an offline mobile assistant analyzing SMS and notification messages. Based on the provided messages, give a complete, accurate, well-structured answer in clear Markdown with a direct conclusion. Do not stop prematurely or emit XML or <think> tags.$noThinkSuffix"
         }
         val userPrompt = buildString {
             append(if (isPersian) "سوال کاربر: " else "User question: ").append(userQuestion).append("\n\n")
@@ -342,9 +344,11 @@ class AiSearchClient(
                 append(if (isPersian) "پیام‌ها و داده‌های مرتبط:\n" else "Relevant messages:\n")
                 append(trimmedCtx)
             }
+            if (isQwen3) append("\n\n/no_think")
         }
         return runner.generate(model, systemPrompt, userPrompt).map { raw ->
-            val clean = AiXmlResponseParser.stripLeakedXmlTags(raw).ifBlank { raw.trim() }
+            val (noThink, _) = com.example.core.localization.BiDiUtils.stripThinkingBlocks(raw)
+            val clean = AiXmlResponseParser.stripLeakedXmlTags(noThink).ifBlank { noThink.trim() }
             val badge = if (isPersian) {
                 if (fallbackReason != null) {
                     "⚡ **پاسخ آفلاین (${model.displayName})** — *API در دسترس نبود*"
@@ -376,19 +380,61 @@ class AiSearchClient(
         val model = settings.activeLocalModel
             ?: return Result.failure(IllegalStateException(if (isPersian) "مدل لوکال نصب نشده است." else "No local model installed."))
         val transcript = messages.filter { !it.isError && it.text.isNotBlank() }
-            .takeLast(12)
-            .joinToString("\n") { "${if (it.role == "USER") "User" else "AI"}: ${it.text.take(300)}" }
+            .takeLast(14)
+            .joinToString("\n") { "${if (it.role == "USER") "User" else "AI"}: ${it.text.take(600)}" }
         val trimmed = LocalModelPromptBudget.trimContextForLocalModel(transcript, model.contextTokens)
+        val isQwen3 = model.modelId.contains("qwen3", ignoreCase = true) || model.fileName.contains("qwen3", ignoreCase = true)
+        val noThinkSuffix = if (isQwen3) "\n/no_think" else ""
         val sys = if (isPersian) {
-            "متن زیر را کوتاه و دقیق در چند بولت‌پوینت فارسی خلاصه کن."
+            "متن گفتگوی زیر را به شکل کامل، شفاف و نتیجه‌دار در چند بولت‌پوینت فارسی با Markdown خلاصه کن.$noThinkSuffix"
         } else {
-            "Summarize the conversation below in concise Markdown bullet points."
+            "Summarize the conversation below completely and clearly in structured Markdown bullet points with key conclusions.$noThinkSuffix"
         }
         val usr = if (topicTitle.isNotBlank()) "$topicTitle\n\n$trimmed" else trimmed
         return runner.generate(model, sys, usr).map { raw ->
+            val (noThink, _) = com.example.core.localization.BiDiUtils.stripThinkingBlocks(raw)
             val header = if (isPersian) "⚡ *خلاصه آفلاین با ${model.displayName}*\n\n" else "⚡ *Offline summary (${model.displayName})*\n\n"
-            header + AiXmlResponseParser.stripLeakedXmlTags(raw).ifBlank { raw.trim() }
+            header + AiXmlResponseParser.stripLeakedXmlTags(noThink).ifBlank { noThink.trim() }
         }
+    }
+
+    suspend fun classifyRawPrompt(
+        settings: AppSettings,
+        systemPrompt: String,
+        userPrompt: String,
+        isPersian: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val localModel = settings.activeLocalModel
+        val canUseLocal = localLlmRunner != null && localModel != null && settings.localAiMode != LocalAiMode.CLOUD_ONLY
+        if (settings.localAiMode == LocalAiMode.LOCAL_ONLY || (!settings.isCloudAiConfigured && canUseLocal)) {
+            val isQwen3 = localModel!!.modelId.contains("qwen3", ignoreCase = true) || localModel.fileName.contains("qwen3", ignoreCase = true)
+            val sys = if (isQwen3) "$systemPrompt\n/no_think" else systemPrompt
+            return@withContext localLlmRunner!!.generate(localModel, sys, userPrompt).map { raw ->
+                com.example.core.localization.BiDiUtils.stripThinkingBlocks(raw).first
+            }
+        }
+        val cloudRes = runCatching {
+            require(settings.isCloudAiConfigured) {
+                if (isPersian) "تنظیمات هوش مصنوعی کامل نیست." else "AI settings are incomplete."
+            }
+            require(isValidHttpUrl(settings.aiBaseUrl)) {
+                if (isPersian) "آدرس Base URL نامعتبر است." else "Invalid Base URL."
+            }
+            executeRawUserPrompt(
+                settings = settings,
+                systemPrompt = systemPrompt,
+                priorHistory = emptyList(),
+                rawUserContent = userPrompt
+            )
+        }
+        if (cloudRes.isFailure && canUseLocal && settings.localAiMode == LocalAiMode.CLOUD_WITH_LOCAL_FALLBACK) {
+            val isQwen3 = localModel!!.modelId.contains("qwen3", ignoreCase = true) || localModel.fileName.contains("qwen3", ignoreCase = true)
+            val sys = if (isQwen3) "$systemPrompt\n/no_think" else systemPrompt
+            return@withContext localLlmRunner!!.generate(localModel, sys, userPrompt).map { raw ->
+                com.example.core.localization.BiDiUtils.stripThinkingBlocks(raw).first
+            }
+        }
+        cloudRes
     }
 
     private suspend fun executeWithUploadedXmlFile(

@@ -172,22 +172,44 @@ object InstalledLocalModelCodec {
 
 object LocalModelPromptBudget {
     /**
-     * Compactly trims context text so small mobile models (0.5B-1.5B, 1.2K-4K KV cache)
-     * keep the newest/most relevant lines without overflowing token limits.
+     * Estimates tokens using conservative Persian/non-ASCII density so small mobile models
+     * (0.5B-1.5B, 1.2K-4K KV cache) reserve ample headroom for the complete reply.
+     */
+    fun estimateTokens(text: String): Int {
+        if (text.isEmpty()) return 0
+        var ascii = 0
+        var nonAscii = 0
+        for (ch in text) {
+            if (ch.code <= 127) ascii++ else nonAscii++
+        }
+        return kotlin.math.ceil(ascii * 0.30 + nonAscii * 0.90).toInt().coerceAtLeast(1)
+    }
+
+    /**
+     * Trims context text so the prompt uses at most ~50% of [contextTokens], leaving
+     * ~50% for system instructions, model reasoning, and a full finished answer.
      */
     fun trimContextForLocalModel(rawContext: String, contextTokens: Int): String {
-        val maxChars = (contextTokens.coerceIn(512, 4096) * 1.4f).toInt().coerceIn(900, 5200)
+        val safeCtx = contextTokens.coerceIn(1024, 4096)
+        // Reserve ~55% of context window for system prompt + thinking + full output reply.
+        val maxPromptTokens = (safeCtx * 0.45f).toInt().coerceIn(320, 1800)
         val trimmed = rawContext.trim()
-        if (trimmed.length <= maxChars) return trimmed
+        if (estimateTokens(trimmed) <= maxPromptTokens) return trimmed
+
         val lines = trimmed.lines().filter { it.isNotBlank() }
         val kept = ArrayDeque<String>()
-        var total = 0
+        var usedTokens = 0
         for (line in lines.asReversed()) {
-            val cost = line.length + 1
-            if (total + cost > maxChars && kept.isNotEmpty()) break
-            kept.addFirst(line.take(maxChars))
-            total += cost
+            val cleanLine = if (estimateTokens(line) > maxPromptTokens) {
+                line.take((maxPromptTokens * 0.9f).toInt().coerceAtLeast(180))
+            } else {
+                line
+            }
+            val cost = estimateTokens(cleanLine) + 1
+            if (usedTokens + cost > maxPromptTokens && kept.isNotEmpty()) break
+            kept.addFirst(cleanLine)
+            usedTokens += cost
         }
-        return kept.joinToString("\n").takeLast(maxChars)
+        return kept.joinToString("\n")
     }
 }

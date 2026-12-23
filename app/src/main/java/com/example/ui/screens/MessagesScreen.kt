@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -87,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.localization.BiDiUtils
 import com.example.core.localization.DateFormatter
 import com.example.core.localization.DateUtils
 import com.example.core.localization.LocalCalendarMode
@@ -102,7 +104,6 @@ import com.example.sms.ReplyWatch
 import com.example.sms.ScheduledSmsItem
 import com.example.sms.ScheduledSmsStatus
 import com.example.ui.components.ContactsPickerSheet
-import com.example.ui.components.CreatorAttributionBanner
 import com.example.ui.components.DeliveryStatusIndicator
 import com.example.ui.components.ScheduledSmsBottomSheet
 import com.example.ui.components.ScrollToBottomButton
@@ -134,6 +135,7 @@ fun MessagesScreen(
     onDeleteThread: (threadId: Long) -> Unit,
     onMarkAllRead: () -> Unit = {},
     onOpenArchive: () -> Unit = {},
+    onOpenCategories: () -> Unit = {},
     replyWatches: List<ReplyWatch> = emptyList(),
     onToggleReplyWatch: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> },
     scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
@@ -346,6 +348,15 @@ fun MessagesScreen(
                                 }
                             }
                             IconButton(
+                                onClick = onOpenCategories,
+                                modifier = Modifier.testTag("messages_categories_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Category,
+                                    contentDescription = strings.tabCategories
+                                )
+                            }
+                            IconButton(
                                 onClick = onOpenArchive,
                                 modifier = Modifier.testTag("messages_open_archive_button")
                             ) {
@@ -502,10 +513,6 @@ fun MessagesScreen(
                     }
                 }
 
-                item(key = "creator_attribution_home") {
-                    CreatorAttributionBanner()
-                }
-
                 if (conversations.isEmpty()) {
                     item {
                         Box(
@@ -546,7 +553,8 @@ fun MessagesScreen(
                     }
                 } else {
                     items(conversations, key = { it.threadId }) { conv ->
-                        val displayName = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
+                        val rawDisplayName = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
+                        val displayName = BiDiUtils.formatAddressOrName(rawDisplayName)
                         val status = runCatching { DeliveryStatus.valueOf(conv.deliveryStatus) }
                             .getOrDefault(DeliveryStatus.NONE)
                         val activeWatch = replyWatches.firstOrNull { it.matchesSender(conv.threadId, conv.address) }

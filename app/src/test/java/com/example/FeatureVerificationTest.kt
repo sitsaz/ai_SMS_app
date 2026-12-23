@@ -1145,4 +1145,157 @@ class FeatureVerificationTest {
         assertFalse(mgr.isLockedOut("10.0.0.9", t0 + 35_000L))
         assertTrue(!mgr.verifyPinAndCreateSession("135790", "10.0.0.9", t0 + 35_000L).isNullOrBlank())
     }
+
+    @Test
+    fun bidiUtils_isolatesPhoneNumbersSanitizesDialerAndStripsThinkingBlocks() {
+        val isolated = com.example.core.localization.BiDiUtils.isolateLtr("+98 912 345 6789")
+        assertTrue(isolated.startsWith("\u2066") && isolated.endsWith("\u2069"))
+        assertEquals(isolated, com.example.core.localization.BiDiUtils.isolateLtr(isolated))
+
+        assertTrue(com.example.core.localization.BiDiUtils.looksLikePhoneNumber("+989123456789"))
+        assertTrue(com.example.core.localization.BiDiUtils.looksLikePhoneNumber("۰۹۱۲۳۴۵۶۷۸۹"))
+        assertFalse(com.example.core.localization.BiDiUtils.looksLikePhoneNumber("Bank Mellat"))
+
+        assertEquals(
+            "+989123456789",
+            com.example.core.localization.BiDiUtils.sanitizeForDialer("+۹۸ (912) 345-6789")
+        )
+        assertEquals(
+            "09123456789",
+            com.example.core.localization.BiDiUtils.sanitizeForDialer("۰۹۱۲-۳۴۵-۶۷۸۹")
+        )
+
+        val (cleanReply, truncated1) = com.example.core.localization.BiDiUtils.stripThinkingBlocks(
+            "<think>Let me analyze this SMS carefully.</think>\nپاسخ نهایی کامل است."
+        )
+        assertFalse(truncated1)
+        assertEquals("پاسخ نهایی کامل است.", cleanReply)
+
+        val (partial, truncated2) = com.example.core.localization.BiDiUtils.stripThinkingBlocks(
+            "<think>در حال بررسی پیامک‌ها هستم"
+        )
+        assertTrue(truncated2)
+        assertTrue(partial.contains("در حال بررسی"))
+
+        val (normal, truncated3) = com.example.core.localization.BiDiUtils.stripThinkingBlocks("سلام خوبی؟")
+        assertFalse(truncated3)
+        assertEquals("سلام خوبی؟", normal)
+    }
+
+    @Test
+    fun localModelPromptBudget_reservesHeadroomForPersianOutput() {
+        val fa = "سلام این یک پیامک تست طولانی فارسی است برای بررسی تخمین توکن."
+        val en = "Hello this is a test SMS message in English for token check."
+        val faTokens = com.example.data.ai.local.LocalModelPromptBudget.estimateTokens(fa)
+        val enTokens = com.example.data.ai.local.LocalModelPromptBudget.estimateTokens(en)
+        assertTrue("Expected Persian text ($faTokens) to estimate higher tokens than English ($enTokens)", faTokens > enTokens)
+
+        val bigPersian = (1..120).joinToString("\n") { "پیام شماره $it: مبلغ واریز شده به حساب بانکی شما تایید گردید." }
+        val trimmed = com.example.data.ai.local.LocalModelPromptBudget.trimContextForLocalModel(bigPersian, contextTokens = 2048)
+        val usedTokens = com.example.data.ai.local.LocalModelPromptBudget.estimateTokens(trimmed)
+        assertTrue("Expected prompt tokens ($usedTokens) <= 980 for 2048 ctx", usedTokens <= 980)
+        assertTrue(trimmed.contains("پیام شماره 120"))
+    }
+
+    @Test
+    fun smsCategorizationParser_handlesJsonFencedNullAndFallback() {
+        val valid = com.example.data.ai.SmsCategorizationManager.parseCategoryDecision(
+            """{"category": "بانکی", "reason": "پیامک واریز وجه"}"""
+        )
+        assertEquals("بانکی", valid.categoryName)
+        assertEquals("پیامک واریز وجه", valid.reason)
+
+        val fenced = com.example.data.ai.SmsCategorizationManager.parseCategoryDecision(
+            "```json\n{\"category\":\"Verification\",\"reason\":\"OTP code\"}\n```"
+        )
+        assertEquals("Verification", fenced.categoryName)
+
+        val skipped = com.example.data.ai.SmsCategorizationManager.parseCategoryDecision(
+            """{"category": null, "reason": "trivial ok reply"}"""
+        )
+        assertNull(skipped.categoryName)
+
+        val skippedPersian = com.example.data.ai.SmsCategorizationManager.parseCategoryDecision(
+            """{"category": "ندارد", "reason": "بدون موضوع خاص"}"""
+        )
+        assertNull(skippedPersian.categoryName)
+    }
+
+    @Test
+    fun smsCategoryDao_insertsAssignsFiltersAndDeletesCategories() = runTest {
+        val smsId = db.smsDao().insertMessage(
+            SmsMessage(
+                systemSmsId = 9901L,
+                threadId = 88L,
+                sender = "Bank",
+                address = "+982100001",
+                normalizedAddress = "982100001",
+                body = "Deposit 1,000,000 IRR",
+                timestamp = 1_750_000_000_000L,
+                isOutgoing = false
+            )
+        )
+        val catId = db.smsCategoryDao().insertCategory(
+            com.example.data.local.SmsCategoryEntity(
+                name = "Finance",
+                description = "Banking SMS",
+                isAiCreated = true,
+                createdAt = 1_750_000_000_000L
+            )
+        )
+        db.smsCategoryDao().upsertAssignment(
+            com.example.data.local.SmsCategoryAssignmentEntity(
+                smsId = smsId,
+                categoryId = catId,
+                isAiAssigned = true,
+                reason = "Bank deposit notification",
+                assignedAt = 1_750_000_001_000L
+            )
+        )
+
+        val cats = db.smsCategoryDao().getCategoriesWithCounts()
+        assertEquals(1, cats.size)
+        assertEquals(1, cats.first().messageCount)
+
+        val rows = db.smsCategoryDao().getCategorizedMessages(catId, limit = 50)
+        assertEquals(1, rows.size)
+        assertEquals("Finance", rows.first().categoryName)
+        assertEquals(smsId, rows.first().smsId)
+
+        val threadRows = db.smsCategoryDao().observeThreadCategorizedMessages(88L).first()
+        assertEquals(1, threadRows.size)
+
+        db.smsCategoryDao().deleteCategoryById(catId)
+        assertTrue(db.smsCategoryDao().getCategoriesWithCounts().isEmpty())
+    }
+
+    @Test
+    fun webHostSafeSettingsAndHtml_neverLeakSecretsAndFixLayoutBugs() {
+        val settings = com.example.data.preferences.AppSettings(
+            aiApiKey = "sk-super-secret-key-12345",
+            driveAccessToken = "ya29.secret-token",
+            driveRefreshToken = "1//secret-refresh",
+            webHostPin = "654321",
+            aiAutoCategorizeEnabled = true
+        )
+        val json = com.example.core.webhost.LocalWebHostApi.buildSafeSettingsJson(settings)
+        val raw = json.toString()
+        assertFalse(raw.contains("sk-super-secret-key-12345"))
+        assertFalse(raw.contains("ya29.secret-token"))
+        assertFalse(raw.contains("1//secret-refresh"))
+        assertFalse(raw.contains("654321"))
+        assertFalse(json.has("aiApiKey"))
+        assertFalse(json.has("webHostPin"))
+        assertFalse(json.has("driveAccessToken"))
+        assertTrue(json.getBoolean("aiApiKeyConfigured"))
+        assertTrue(json.getBoolean("aiAutoCategorizeEnabled"))
+
+        val html = com.example.core.webhost.LocalWebHostHtml.renderAppHtml()
+        assertTrue(html.contains("""id="tab-ai" class="split hidden""""))
+        assertTrue(html.contains("""id="threadAskAiBtn""""))
+        assertTrue(html.contains("""id="tab-categories""""))
+        assertTrue(html.contains("/api/events"))
+        assertTrue(html.contains("""unicode-bidi:plaintext"""))
+        assertTrue(html.contains("""dir="ltr""""))
+    }
 }

@@ -37,7 +37,8 @@ class SmsRepository(
     private val contactsRepository: ContactsRepository,
     private val senderManager: SmsSenderManager,
     private val settingsRepository: SettingsRepository,
-    private val replyWatchManager: ReplyWatchManager? = null
+    private val replyWatchManager: ReplyWatchManager? = null,
+    private val categorizationManagerProvider: (() -> com.example.data.ai.SmsCategorizationManager)? = null
 ) {
 
     fun observeConversations(): Flow<List<ConversationRow>> = smsDao.observeConversations()
@@ -269,9 +270,9 @@ class SmsRepository(
 
         syncThreadSummary(threadId)
 
-        replyWatchManager?.onIncomingSms(
-            incomingEntity.copy(id = if (localId > 0L) localId else incomingEntity.id)
-        )
+        val persistedIncoming = incomingEntity.copy(id = if (localId > 0L) localId else incomingEntity.id)
+        replyWatchManager?.onIncomingSms(persistedIncoming)
+        categorizationManagerProvider?.invoke()?.categorizeIncomingAsync(persistedIncoming)
 
         val settings = settingsRepository.getCurrentSettings()
         if (settings.autoCopyOtp) {

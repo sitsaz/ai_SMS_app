@@ -281,3 +281,73 @@ data class AiTopicWithMessages(
     )
     val messages: List<AiChatMessageEntity>
 )
+
+@Entity(
+    tableName = "sms_categories",
+    indices = [
+        Index(value = ["name"], unique = true)
+    ]
+)
+data class SmsCategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val description: String = "",
+    val isAiCreated: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "sms_category_assignments",
+    foreignKeys = [
+        ForeignKey(
+            entity = SmsCategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = SmsMessage::class,
+            parentColumns = ["id"],
+            childColumns = ["smsId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["smsId"], unique = true),
+        Index(value = ["categoryId"]),
+        Index(value = ["assignedAt"])
+    ]
+)
+data class SmsCategoryAssignmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val smsId: Long,
+    val categoryId: Long,
+    val isAiAssigned: Boolean = false,
+    val reason: String = "",
+    val assignedAt: Long = System.currentTimeMillis()
+)
+
+data class CategoryWithCount(
+    val id: Long,
+    val name: String,
+    val description: String,
+    val isAiCreated: Boolean,
+    val createdAt: Long,
+    val messageCount: Int
+)
+
+data class CategorizedSmsRow(
+    val smsId: Long,
+    val threadId: Long,
+    val address: String,
+    val contactName: String?,
+    val body: String,
+    val timestamp: Long,
+    val isOutgoing: Boolean,
+    val categoryId: Long,
+    val categoryName: String,
+    val isAiAssigned: Boolean,
+    val reason: String,
+    val assignedAt: Long
+)
+

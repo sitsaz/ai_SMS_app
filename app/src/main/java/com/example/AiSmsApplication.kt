@@ -5,6 +5,7 @@ import com.example.core.telemetry.DeviceTelemetryMonitor
 import com.example.core.webhost.LocalWebHostServer
 import com.example.data.ai.AiSearchClient
 import com.example.data.ai.DynamicAiRetrofitProvider
+import com.example.data.ai.SmsCategorizationManager
 import com.example.data.ai.XmlArchiveBuilder
 import com.example.data.ai.local.LiteRtLmRunner
 import com.example.data.ai.local.LocalModelDownloader
@@ -48,7 +49,8 @@ class AppContainer(application: Application) {
             contactsRepository = contactsRepository,
             senderManager = smsSenderManager,
             settingsRepository = settingsRepository,
-            replyWatchManager = replyWatchManager
+            replyWatchManager = replyWatchManager,
+            categorizationManagerProvider = { smsCategorizationManager }
         )
     }
     val smsProviderObserver: SmsProviderObserver by lazy {
@@ -99,6 +101,13 @@ class AppContainer(application: Application) {
     }
     val aiSearchClient: AiSearchClient by lazy {
         AiSearchClient(dynamicAiRetrofitProvider, localLlmRunner)
+    }
+    val smsCategorizationManager: SmsCategorizationManager by lazy {
+        SmsCategorizationManager(
+            smsCategoryDao = database.smsCategoryDao(),
+            settingsRepository = settingsRepository,
+            aiSearchClient = aiSearchClient
+        )
     }
     val deviceTelemetryMonitor: DeviceTelemetryMonitor by lazy {
         DeviceTelemetryMonitor(application)

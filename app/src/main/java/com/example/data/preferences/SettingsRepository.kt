@@ -93,7 +93,10 @@ data class AppSettings(
     val scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
     val webHostPort: Int = 4040,
     val webHostPin: String = "",
-    val webHostAllowLan: Boolean = true
+    val webHostAllowLan: Boolean = true,
+    val aiAutoCategorizeEnabled: Boolean = false,
+    val aiAutoCategorizeOnIncoming: Boolean = true,
+    val aiCategorizePrompt: String = SettingsRepository.DEFAULT_CATEGORIZE_PROMPT
 ) {
     val activeLocalModel: InstalledLocalModel?
         get() = installedLocalModels.firstOrNull { it.modelId == selectedLocalModelId }
@@ -171,6 +174,9 @@ class SettingsRepository(private val context: Context) {
         val WEB_HOST_PORT = intPreferencesKey("web_host_port")
         val WEB_HOST_PIN_ENC = stringPreferencesKey("web_host_pin_enc")
         val WEB_HOST_ALLOW_LAN = booleanPreferencesKey("web_host_allow_lan")
+        val AI_AUTO_CATEGORIZE_ENABLED = booleanPreferencesKey("ai_auto_categorize_enabled")
+        val AI_AUTO_CATEGORIZE_ON_INCOMING = booleanPreferencesKey("ai_auto_categorize_on_incoming")
+        val AI_CATEGORIZE_PROMPT = stringPreferencesKey("ai_categorize_prompt")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appSettingsDataStore.data.map { prefs ->
@@ -258,7 +264,11 @@ class SettingsRepository(private val context: Context) {
             scheduledSmsList = ScheduledSmsCodec.decode(prefs[Keys.SCHEDULED_SMS_JSON].orEmpty()),
             webHostPort = (prefs[Keys.WEB_HOST_PORT] ?: 4040).coerceIn(1024, 65535),
             webHostPin = decryptedWebPin,
-            webHostAllowLan = prefs[Keys.WEB_HOST_ALLOW_LAN] ?: true
+            webHostAllowLan = prefs[Keys.WEB_HOST_ALLOW_LAN] ?: true,
+            aiAutoCategorizeEnabled = prefs[Keys.AI_AUTO_CATEGORIZE_ENABLED] ?: false,
+            aiAutoCategorizeOnIncoming = prefs[Keys.AI_AUTO_CATEGORIZE_ON_INCOMING] ?: true,
+            aiCategorizePrompt = prefs[Keys.AI_CATEGORIZE_PROMPT]?.takeIf { it.isNotBlank() }
+                ?: DEFAULT_CATEGORIZE_PROMPT
         )
     }
 
@@ -487,6 +497,31 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setAiAutoCategorizeEnabled(enabled: Boolean) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.AI_AUTO_CATEGORIZE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAiAutoCategorizeOnIncoming(enabled: Boolean) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.AI_AUTO_CATEGORIZE_ON_INCOMING] = enabled
+        }
+    }
+
+    suspend fun setAiCategorizePrompt(prompt: String) {
+        val clean = prompt.trim().ifBlank { DEFAULT_CATEGORIZE_PROMPT }
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.AI_CATEGORIZE_PROMPT] = clean
+        }
+    }
+
+    suspend fun resetAiCategorizePrompt() {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs.remove(Keys.AI_CATEGORIZE_PROMPT)
+        }
+    }
+
     suspend fun saveAiConfig(
         provider: AiProviderType,
         baseUrl: String,
@@ -552,6 +587,13 @@ class SettingsRepository(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_CATEGORIZE_PROMPT = """You are an SMS topic classifier for both Persian and English messages.
+Analyze the SMS content and decide whether it belongs to a meaningful topic category.
+Prefer reusing one of the existing categories whenever it fits. If none fits and the message has a clear topic (e.g. Banking/بانکی, Verification/کد تایید, Shopping/خرید, Delivery/ارسال, Bills/قبض, Work/کاری, Personal/شخصی, Health/سلامت, Travel/سفر, Ads/تبلیغات), propose a short 1-3 word category name in the same language as the user's interface or message.
+If the message is trivial or does not warrant categorization (e.g. just "ok" or "باشه"), return null for category.
+Respond ONLY with valid JSON:
+{"category": "short name or null", "reason": "one brief sentence"}"""
+
         fun defaultBaseUrlFor(provider: AiProviderType): String = when (provider) {
             AiProviderType.OPENAI_COMPATIBLE -> "https://api.openai.com/v1"
             AiProviderType.GEMINI_REST -> "https://generativelanguage.googleapis.com/v1beta"

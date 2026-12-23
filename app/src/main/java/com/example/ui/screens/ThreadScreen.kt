@@ -30,12 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -87,8 +90,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.localization.BiDiUtils
 import com.example.core.localization.DateFormatter
 import com.example.core.localization.DateUtils
 import com.example.core.localization.LocalCalendarMode
@@ -96,6 +101,8 @@ import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
 import com.example.data.archive.ConversationExportFormat
 import com.example.data.local.AiTopicWithMessages
+import com.example.data.local.CategorizedSmsRow
+import com.example.data.local.CategoryWithCount
 import com.example.data.local.DeliveryStatus
 import com.example.data.local.SmsMessage
 import com.example.sms.ReplyWatch
@@ -148,7 +155,12 @@ fun ThreadScreen(
     onSendScheduledSmsNow: (Long) -> Unit = {},
     conversations: List<ConversationRow> = emptyList(),
     contacts: List<ContactItem> = emptyList(),
-    onForwardSms: (targetAddress: String, body: String) -> Unit = { _, _ -> }
+    onForwardSms: (targetAddress: String, body: String) -> Unit = { _, _ -> },
+    categories: List<CategoryWithCount> = emptyList(),
+    messageCategoryMap: Map<Long, CategorizedSmsRow> = emptyMap(),
+    onAssignMessageCategory: (smsId: Long, categoryId: Long) -> Unit = { _, _ -> },
+    onRemoveMessageCategory: (smsId: Long) -> Unit = {},
+    onCreateCategoryAndAssign: (smsId: Long, name: String) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
     val isPersian = LocalIsPersian.current
@@ -160,6 +172,8 @@ fun ThreadScreen(
     var draft by remember { mutableStateOf("") }
     var messagePendingDelete by remember { mutableStateOf<SmsMessage?>(null) }
     var messagePendingForward by remember { mutableStateOf<SmsMessage?>(null) }
+    var messagePendingCategorize by remember { mutableStateOf<SmsMessage?>(null) }
+    var newCategoryInput by remember { mutableStateOf("") }
     var showPinnedSheet by remember { mutableStateOf(false) }
     var showThreadAiHistorySheet by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
@@ -170,9 +184,11 @@ fun ThreadScreen(
     var copiedMsgId by remember { mutableLongStateOf(-1L) }
     val listState = rememberLazyListState()
 
-    val displayName = remember(messages, address) {
+    val rawDisplayName = remember(messages, address) {
         messages.firstOrNull { !it.contactName.isNullOrBlank() }?.contactName ?: address
     }
+    val displayName = remember(rawDisplayName) { BiDiUtils.formatAddressOrName(rawDisplayName) }
+    val ltrAddress = remember(address) { BiDiUtils.isolateLtr(address) }
 
     var highlightedId by remember(targetMessageId) { mutableLongStateOf(targetMessageId) }
     val unreadIncomingCount = remember(messages) {
@@ -223,23 +239,66 @@ fun ThreadScreen(
                     }
                 },
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .clickable {
+                                clipboard.setText(AnnotatedString(address))
+                                android.widget.Toast.makeText(
+                                    context,
+                                    strings.phoneCopiedToast,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            .testTag("thread_copy_phone_header")
+                    ) {
                         Text(
                             text = displayName,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (displayName != address) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
-                                text = address,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = ltrAddress,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    textDirection = TextDirection.Ltr
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = strings.copyPhoneNumber,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(11.dp)
                             )
                         }
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            if (!BiDiUtils.openDialerSafely(context, address)) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    strings.dialerOpenFailed,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("thread_call_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Call,
+                            contentDescription = strings.callNumber,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (pinnedMessages.isNotEmpty()) {
                         IconButton(
                             onClick = { showPinnedSheet = true },
@@ -387,41 +446,66 @@ fun ThreadScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 10.dp)
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(
-                            onClick = { showQuickReplies = !showQuickReplies },
-                            modifier = Modifier.testTag("toggle_quick_replies_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.FlashOn,
-                                contentDescription = strings.toggleQuickReplies,
-                                tint = if (showQuickReplies) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            IconButton(
+                                onClick = { showQuickReplies = !showQuickReplies },
+                                modifier = Modifier.testTag("toggle_quick_replies_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FlashOn,
+                                    contentDescription = strings.toggleQuickReplies,
+                                    tint = if (showQuickReplies) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { showScheduleDialog = true },
+                                modifier = Modifier.testTag("sms_schedule_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ScheduleSend,
+                                    contentDescription = strings.scheduleSmsTitle,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        if (draft.isNotEmpty()) {
+                            Text(
+                                text = DateUtils.formatNumber(draft.length, isPersian),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 6.dp)
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
                         OutlinedTextField(
                             value = draft,
                             onValueChange = { draft = it },
                             placeholder = { Text(strings.typeMessageHint) },
-                            maxLines = 4,
-                            shape = RoundedCornerShape(24.dp),
+                            minLines = 2,
+                            maxLines = 6,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                textDirection = TextDirection.Content
+                            ),
+                            shape = RoundedCornerShape(20.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("sms_compose_input")
                         )
-                        Spacer(Modifier.width(4.dp))
-                        IconButton(
-                            onClick = { showScheduleDialog = true },
-                            modifier = Modifier.testTag("sms_schedule_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ScheduleSend,
-                                contentDescription = strings.scheduleSmsTitle,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(8.dp))
                         FilledIconButton(
                             onClick = {
                                 if (!hasSendSmsPermission) {
@@ -734,10 +818,44 @@ fun ThreadScreen(
                                     )
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    val assignedCat = messageCategoryMap[msg.id]
+                                    if (assignedCat != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                                            modifier = Modifier
+                                                .padding(bottom = 6.dp)
+                                                .clickable { messagePendingCategorize = msg }
+                                                .testTag("sms_category_badge_${msg.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Category,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = assignedCat.categoryName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
                                     SelectionContainer {
                                         ClickableNotificationText(
                                             text = msg.body,
-                                            style = MaterialTheme.typography.bodyLarge.copy(color = contentColor),
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                color = contentColor,
+                                                textDirection = TextDirection.Content
+                                            ),
                                             enablePhoneLinks = false,
                                             onOpenUrl = { url ->
                                                 if (!LinkExtractor.openUrlSafely(context, url)) {
@@ -862,6 +980,15 @@ fun ThreadScreen(
                                                     onClick = {
                                                         onTogglePinMessage(msg, !msg.isPinned)
                                                         showBubbleMenu = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(strings.assignCategoryAction) },
+                                                    leadingIcon = { Icon(Icons.Default.Category, contentDescription = null) },
+                                                    onClick = {
+                                                        showBubbleMenu = false
+                                                        newCategoryInput = ""
+                                                        messagePendingCategorize = msg
                                                     }
                                                 )
                                                 DropdownMenuItem(
@@ -997,6 +1124,111 @@ fun ThreadScreen(
             },
             dismissButton = {
                 TextButton(onClick = { messagePendingDelete = null }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+
+    messagePendingCategorize?.let { msg ->
+        val currentCat = messageCategoryMap[msg.id]
+        AlertDialog(
+            onDismissRequest = { messagePendingCategorize = null },
+            icon = { Icon(Icons.Default.Category, contentDescription = null) },
+            title = { Text(strings.selectCategoryTitle) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newCategoryInput,
+                            onValueChange = { newCategoryInput = it },
+                            placeholder = { Text(strings.categoryNameHint) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("thread_new_category_input")
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val clean = newCategoryInput.trim()
+                                if (clean.isNotEmpty()) {
+                                    onCreateCategoryAndAssign(msg.id, clean)
+                                    newCategoryInput = ""
+                                    messagePendingCategorize = null
+                                }
+                            },
+                            enabled = newCategoryInput.isNotBlank(),
+                            modifier = Modifier.testTag("thread_create_assign_category_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = strings.addCategoryButton, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (categories.isNotEmpty()) {
+                        categories.forEach { cat ->
+                            val isSelected = currentCat?.categoryId == cat.id
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                onClick = {
+                                    onAssignMessageCategory(msg.id, cat.id)
+                                    messagePendingCategorize = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = cat.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (currentCat != null) {
+                        TextButton(
+                            onClick = {
+                                onRemoveMessageCategory(msg.id)
+                                messagePendingCategorize = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(strings.removeCategoryAction, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { messagePendingCategorize = null }) {
                     Text(strings.cancel)
                 }
             }
