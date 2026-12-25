@@ -21,6 +21,7 @@ import com.example.data.search.toSearchResult
 import com.example.data.sms.ContactItem
 import com.example.notifications.NotificationArchiveService
 import com.example.notifications.SmsAppExclusion
+import com.example.sms.MutedSender
 import com.example.sms.ReplyWatch
 import com.example.sms.ScheduledSmsItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -83,6 +84,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val replyWatches: StateFlow<List<ReplyWatch>> = settingsRepository.settingsFlow
         .map { it.replyWatches }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val mutedSmsSenders: StateFlow<List<MutedSender>> = settingsRepository.settingsFlow
+        .map { it.mutedSmsSenders }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val scheduledSmsList: StateFlow<List<ScheduledSmsItem>> = settingsRepository.settingsFlow
@@ -335,6 +340,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun stopReplyWatch(threadId: Long, address: String = "") {
         viewModelScope.launch {
             container.replyWatchManager.stopWatch(threadId, address)
+        }
+    }
+
+    fun toggleMuteSender(
+        threadId: Long,
+        address: String,
+        displayName: String,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val muted = settingsRepository.toggleMutedSender(threadId, address, displayName)
+            onResult(muted)
         }
     }
 

@@ -66,6 +66,12 @@ textarea{unicode-bidi:plaintext;text-align:start;line-height:1.55}
 .bulk-table{width:100%;border-collapse:collapse;font-size:.82rem}
 .bulk-table th,.bulk-table td{padding:6px 9px;border-bottom:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start;white-space:nowrap}
 .bulk-table th{background:var(--surface2);font-weight:600;position:sticky;top:0}
+#bulkArea{padding-bottom:96px}
+.bulk-subtabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stat-pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.retry-log{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);display:flex;flex-direction:column;gap:5px;font-size:.82rem}
+.retry-log-entry{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;border-top:1px dashed var(--border);padding-top:4px}
+.retry-log-entry:first-child{border-top:none;padding-top:0}
 .split{display:flex;flex:1;overflow:hidden;width:100%}
 .split-list{width:340px;max-width:36%;border-inline-end:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;background:var(--surface)}
 .split-detail{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
@@ -188,6 +194,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
           <button id="threadCopyPhoneBtn" class="ghost hidden" title="Copy number">⧉</button>
           <button id="threadAskAiBtn" class="chip active hidden"></button>
           <button id="threadWatchBtn" class="chip"></button>
+          <button id="threadMuteBtn" class="chip"></button>
           <button id="threadPinBtn" class="ghost"></button>
           <button id="threadExportBtn" class="ghost"></button>
           <button id="threadDeleteBtn" class="danger"></button>
@@ -376,10 +383,18 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
   let bulkTemplate = "";
   let bulkDeduplicate = true;
   let bulkDelayMs = 800;
+  let bulkSubTab = "send";
+  let bulkReports = [];
+  let bulkReportDetail = null;
+  let bulkReportFilter = "ALL";
+  let bulkRetryEnabled = false;
+  let bulkRetryIntervalSec = 60;
+  let bulkRetryMax = 2;
+  let bulkRetryDefaultsLoaded = false;
   let bulkPreviewIdx = 0;
   let bulkPreviewItems = [];
   let bulkPreviewTotal = 0;
-  let bulkStatus = { isRunning: false, totalCount: 0, processedCount: 0, sentCount: 0, failedCount: 0, progress: 0, currentPhone: "", lastMessage: "", results: [] };
+  let bulkStatus = { isRunning: false, activeCampaignId: -1, totalCount: 0, processedCount: 0, sentCount: 0, failedCount: 0, progress: 0, currentPhone: "", lastMessage: "", results: [] };
   let activeTopicId = 0;
   let threadAiTopicId = 0;
   let theme = "light";
@@ -407,7 +422,17 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       bulkTemplateLabel:"قالب متن پیامک",
       bulkTemplateHint:"مثال: {نام} گرامی سلام، شرکت شما {شرکت} و رتبه شما {رتبه} است.",
       bulkPreview:"پیش‌نمایش پیام اختصاصی هر ردیف",
-      bulkDelay:"فاصله بین هر پیام:",
+      bulkDelay:"فاصله بین هر پیام (ثانیه):",
+      bulkTabSend:"ارسال جدید", bulkTabReports:"گزارش‌ها",
+      bulkPlainMsgLabel:"متن پیامک (یکسان برای همه شماره‌ها)",
+      bulkPlainMsgHint:"متن پیامکی که برای تمام شماره‌های لیست ارسال می‌شود...",
+      bulkPlainModeNote:"در حالت لیست متنی امکان استفاده از متغیرهای {} وجود ندارد و دقیقاً یک متن یکسان برای همه شماره‌ها ارسال می‌شود.",
+      bulkRetryTitle:"تکرار خودکار ارسال ناموفق‌ها",
+      bulkReportsEmpty:"هنوز گزارش ارسال گروهی ثبت نشده است.",
+      bulkTotal:"کل", bulkDelivered:"تحویل‌شده", bulkRetrying:"در صف تکرار", bulkRetried:"تکرارشده", bulkPending:"در انتظار",
+      bulkRetryFailedNow:"تلاش مجدد ناموفق‌ها", bulkViewReport:"مشاهده گزارش",
+      bulkExportCsv:"خروجی CSV", bulkExportTxt:"خروجی TXT",
+      bulkBackToList:"بازگشت به لیست", bulkAttemptLog:"تاریخچه تلاش‌ها", bulkAll:"همه", bulkAttempts:"تلاش",
       bulkSend:"شروع ارسال گروهی", bulkStop:"توقف ارسال",
       bulkConfirm:"پیامک به این تعداد مخاطب ارسال شود؟",
       bulkNoRecipients:"مخاطب یا متن معتبری وارد نشده است.",
@@ -417,7 +442,9 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       sortUnread:"خوانده‌نشده‌ها اول", sortNewest:"جدید به قدیم", sortOldest:"قدیم به جدید", sortName:"نام (الف تا ی)",
       markAllRead:"خواندن همه", newSms:"پیام جدید", send:"ارسال", writeMsg:"متن پیامک را بنویسید...",
       filters:"فیلترها", go:"جستجو", clearAll:"پاک کردن همه",
-      watch:"انتظار پاسخ", watching:"در حال انتظار", pin:"سنجاق", unpin:"حذف سنجاق",
+      watch:"انتظار پاسخ", watching:"در حال انتظار", mute:"بی‌صدا کردن", muted:"بی‌صدا شده", unmute:"لغو بی‌صدا",
+      noMuted:"مخاطب بی‌صدایی ثبت نشده است.",
+      pin:"سنجاق", unpin:"حذف سنجاق",
       del:"حذف", exp:"خروجی", fwd:"فوروارد", copy:"کپی", call:"تماس",
       askAiChat:"پرسش از هوش مصنوعی درباره این گفتگو",
       aiNew:"چت جدید", aiHint:"سوال درباره پیامک‌ها یا اعلان‌ها...", stop:"توقف",
@@ -432,6 +459,8 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       liveNewSms:"پیامک جدید", liveNewNotif:"اعلان جدید", browserAlertsOn:"هشدار مرورگر فعال شد",
       browserAlertsOff:"هشدار مرورگر غیرفعال است", openLinks:"لینک‌ها",
       secGeneral:"عمومی و ظاهر", secNotif:"اعلان‌ها و فیلترها", secWatch:"انتظار پاسخ",
+      secMuted:"مخاطبین بی‌صدا (میوت)", secAutoRetry:"تکرار خودکار پیامک‌های ناموفق",
+      retryEnable:"فعال‌سازی تکرار خودکار", retryIntervalSec:"فاصله بین هر تکرار (ثانیه)", retryMaxCount:"حداکثر دفعات تکرار",
       secQuick:"پاسخ‌های سریع", secCloudAi:"هوش مصنوعی ابری (API)", secLocalAi:"هوش مصنوعی محلی (لوکال)",
       secTopicCat:"دسته‌بندی موضوعی خودکار", secBackup:"پشتیبان‌گیری", secStatus:"وضعیت دستگاه",
       apiKeySet:"کلید API تنظیم شده است (برای حفظ، خالی بگذارید)", apiKeyMissing:"کلید API تنظیم نشده است",
@@ -455,7 +484,17 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       bulkTemplateLabel:"Message template",
       bulkTemplateHint:"Example: Hello {Name}, your company is {Company} and rank is {Rank}.",
       bulkPreview:"Personalized message preview per row",
-      bulkDelay:"Delay between messages:",
+      bulkDelay:"Delay between messages (seconds):",
+      bulkTabSend:"New Campaign", bulkTabReports:"Reports",
+      bulkPlainMsgLabel:"Message text (identical for all numbers)",
+      bulkPlainMsgHint:"Type the single message sent to every number in the list...",
+      bulkPlainModeNote:"Template placeholders {} are disabled in Text List mode; one identical message is sent to all numbers.",
+      bulkRetryTitle:"Auto-retry failed / undelivered SMS",
+      bulkReportsEmpty:"No bulk SMS reports recorded yet.",
+      bulkTotal:"Total", bulkDelivered:"Delivered", bulkRetrying:"Retrying", bulkRetried:"Retried", bulkPending:"Pending",
+      bulkRetryFailedNow:"Retry Failed Now", bulkViewReport:"View Report",
+      bulkExportCsv:"Export CSV", bulkExportTxt:"Export TXT",
+      bulkBackToList:"Back to list", bulkAttemptLog:"Retry History", bulkAll:"All", bulkAttempts:"attempts",
       bulkSend:"Start Bulk Send", bulkStop:"Stop Sending",
       bulkConfirm:"Send SMS to this many recipients?",
       bulkNoRecipients:"No valid recipients or message body.",
@@ -465,7 +504,9 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       sortUnread:"Unread first", sortNewest:"Newest first", sortOldest:"Oldest first", sortName:"Name (A–Z)",
       markAllRead:"Mark all read", newSms:"New SMS", send:"Send", writeMsg:"Type a message...",
       filters:"Filters", go:"Search", clearAll:"Clear all",
-      watch:"Wait for reply", watching:"Watching", pin:"Pin", unpin:"Unpin",
+      watch:"Wait for reply", watching:"Watching", mute:"Mute", muted:"Muted", unmute:"Unmute",
+      noMuted:"No muted contacts.",
+      pin:"Pin", unpin:"Unpin",
       del:"Delete", exp:"Export", fwd:"Forward", copy:"Copy", call:"Call",
       askAiChat:"Ask AI about this chat",
       aiNew:"New Chat", aiHint:"Ask about your SMS or alerts...", stop:"Stop",
@@ -480,6 +521,8 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       liveNewSms:"New SMS", liveNewNotif:"New Notification", browserAlertsOn:"Browser notifications enabled",
       browserAlertsOff:"Browser notifications disabled", openLinks:"Links",
       secGeneral:"General & Appearance", secNotif:"Notifications & Filters", secWatch:"Reply Watch",
+      secMuted:"Muted Senders", secAutoRetry:"Auto-Retry Undelivered SMS",
+      retryEnable:"Enable automatic retry", retryIntervalSec:"Retry interval (seconds)", retryMaxCount:"Max retry attempts",
       secQuick:"Quick Replies", secCloudAi:"Cloud AI (API)", secLocalAi:"Local AI",
       secTopicCat:"AI Topic Categorization", secBackup:"Backup Settings", secStatus:"Device Status",
       apiKeySet:"API key is configured (leave blank to keep)", apiKeyMissing:"API key not configured",
@@ -801,6 +844,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       const top = el("div", "card-row");
       const titleWrap = el("div", "title bidi");
       if (c.isPinned) titleWrap.appendChild(document.createTextNode("📌 "));
+      if (c.isMuted) titleWrap.appendChild(document.createTextNode("🔇 "));
       if (c.isReplyWatchActive) titleWrap.appendChild(document.createTextNode("🔔 "));
       titleWrap.appendChild(looksLikePhone(c.displayName) ? phoneEl(c.displayName) : document.createTextNode(c.displayName));
       top.appendChild(titleWrap);
@@ -839,6 +883,9 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     const wb = $("threadWatchBtn");
     wb.textContent = data.isReplyWatchActive ? t("watching") : t("watch");
     wb.classList.toggle("active", !!data.isReplyWatchActive);
+    const mb = $("threadMuteBtn");
+    mb.textContent = data.isMuted ? "🔇 " + t("muted") : "🔔 " + t("mute");
+    mb.classList.toggle("active", !!data.isMuted);
 
     const list = $("msgList"); list.innerHTML = "";
     const msgs = data.messages || [];
@@ -1459,6 +1506,86 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     rwCard.appendChild(saveRw);
     grid.appendChild(rwCard);
 
+    // 3.1 Muted SMS Senders
+    const mutedCard = el("div", "setting-card");
+    mutedCard.appendChild(el("div", "title", t("secMuted")));
+    const mutedListHost = el("div");
+    mutedListHost.style.display = "flex";
+    mutedListHost.style.flexDirection = "column";
+    mutedListHost.style.gap = "6px";
+    mutedListHost.appendChild(el("div", "meta", "..."));
+    mutedCard.appendChild(mutedListHost);
+    grid.appendChild(mutedCard);
+    api("/api/muted-senders").then((md) => {
+      mutedListHost.innerHTML = "";
+      const items = md.mutedSenders || [];
+      if (!items.length) {
+        mutedListHost.appendChild(el("div", "meta", t("noMuted")));
+        return;
+      }
+      items.forEach((item) => {
+        const row = el("div", "setting-row");
+        const left = el("div");
+        left.style.minWidth = "0";
+        const nm = el("div", "bidi");
+        nm.style.fontWeight = "600";
+        nm.appendChild(document.createTextNode("🔇 "));
+        nm.appendChild(looksLikePhone(item.displayName) ? phoneEl(item.displayName) : document.createTextNode(item.displayName || item.address));
+        left.appendChild(nm);
+        if (item.address && item.address !== item.displayName) {
+          const ad = el("div", "meta");
+          ad.appendChild(phoneEl(item.address));
+          left.appendChild(ad);
+        }
+        const unm = el("button", "ghost", t("unmute"));
+        unm.onclick = async () => {
+          if (item.threadId > 0) {
+            await api("/api/muted-senders/" + item.threadId, { method: "DELETE" });
+          } else {
+            await api("/api/muted-senders/toggle", { method: "POST", body: JSON.stringify({ threadId: item.threadId, address: item.address, displayName: item.displayName }) });
+          }
+          toast(t("sent"));
+          loadSettings();
+          if (activeTab === "messages") loadConversations();
+        };
+        row.appendChild(left);
+        row.appendChild(unm);
+        mutedListHost.appendChild(row);
+      });
+    }).catch(() => {
+      mutedListHost.innerHTML = "";
+      mutedListHost.appendChild(el("div", "meta", t("noMuted")));
+    });
+
+    // 3.2 Auto-Retry Undelivered SMS
+    const retryCard = el("div", "setting-card");
+    retryCard.appendChild(el("div", "title", t("secAutoRetry")));
+    const retryTog = mkToggle(t("retryEnable"), !!s.smsAutoRetryEnabled);
+    const retryInt = el("input"); retryInt.type = "number"; retryInt.min = "5"; retryInt.max = "86400"; retryInt.dir = "ltr";
+    retryInt.value = String(s.smsRetryIntervalSeconds || 60);
+    const retryMax = el("input"); retryMax.type = "number"; retryMax.min = "0"; retryMax.max = "10"; retryMax.dir = "ltr";
+    retryMax.value = String(s.smsMaxRetries != null ? s.smsMaxRetries : 2);
+    const saveRetry = el("button", "primary", t("save"));
+    saveRetry.onclick = async () => {
+      const enabled = retryTog.cb.checked;
+      const intervalSec = Math.max(5, Math.min(86400, Number(retryInt.value) || 60));
+      const maxR = Math.max(0, Math.min(10, Number(retryMax.value) || 0));
+      await api("/api/settings", { method:"POST", body:JSON.stringify({
+        smsAutoRetryEnabled: enabled,
+        smsRetryIntervalSeconds: intervalSec,
+        smsMaxRetries: maxR
+      })});
+      bulkRetryEnabled = enabled;
+      bulkRetryIntervalSec = intervalSec;
+      bulkRetryMax = maxR;
+      toast(t("sent"));
+    };
+    retryCard.appendChild(retryTog.row);
+    retryCard.appendChild(mkField(t("retryIntervalSec"), retryInt));
+    retryCard.appendChild(mkField(t("retryMaxCount"), retryMax));
+    retryCard.appendChild(saveRetry);
+    grid.appendChild(retryCard);
+
     // 4. Quick Replies
     const qrCard = el("div", "setting-card");
     qrCard.appendChild(el("div", "title", t("secQuick")));
@@ -1657,6 +1784,12 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     await api("/api/reply-watches/toggle", { method:"POST", body:JSON.stringify({ threadId: currentThread.threadId, address: currentThread.address, displayName: currentThread.displayName }) });
     openThread(currentThread.threadId);
   };
+  $("threadMuteBtn").onclick = async () => {
+    if (!currentThread) return;
+    await api("/api/muted-senders/toggle", { method:"POST", body:JSON.stringify({ threadId: currentThread.threadId, address: currentThread.address, displayName: currentThread.displayName }) });
+    toast(t("sent"));
+    openThread(currentThread.threadId);
+  };
   $("threadPinBtn").onclick = async () => {
     if (!currentThread) return;
     await api("/api/threads/" + currentThread.threadId + "/pin", { method:"POST", body:JSON.stringify({ pinned: true }) });
@@ -1713,10 +1846,57 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     finally { $("offloadModelBtn").disabled = false; }
   };
 
-  // --- Bulk SMS (Text phone list + N-column Excel/CSV template personalization) ---
+  // --- Bulk SMS (Text phone list + N-column Excel/CSV template personalization + Reports) ---
+  function normalizeDigitsStr(raw) {
+    const map = { "۰":"0","۱":"1","۲":"2","۳":"3","۴":"4","۵":"5","۶":"6","۷":"7","۸":"8","۹":"9","٠":"0","١":"1","٢":"2","٣":"3","٤":"4","٥":"5","٦":"6","٧":"7","٨":"8","٩":"9","٫":".","،":"." };
+    return String(raw || "").replace(/[۰-۹٠-٩٫،]/g, (c) => map[c] || c).replace(",", ".");
+  }
+
+  function parseCustomDelaySecondsMs(raw) {
+    const n = Number(normalizeDigitsStr(raw).trim());
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.round(Math.min(300, n) * 1000);
+  }
+
+  function statusBadgeClass(st) {
+    const s = String(st || "").toUpperCase();
+    if (s === "DELIVERED" || s === "SENT" || s === "COMPLETED") return "ok";
+    if (s === "RETRYING" || s === "RUNNING" || s === "SENDING") return "warn";
+    if (s === "FAILED" || s === "STOPPED") return "danger";
+    return "soft";
+  }
+
+  async function downloadBulkReport(campaignId, format) {
+    try {
+      const headers = {};
+      if (authToken) headers["Authorization"] = "Bearer " + authToken;
+      const res = await fetch("/api/bulk/campaigns/" + campaignId + "/export?format=" + encodeURIComponent(format), { headers });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "bulk_report_" + campaignId + (format === "CSV" ? ".csv" : ".txt");
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (e) { toast(e.message); }
+  }
+
   async function loadBulkScreen() {
     try {
-      const [tblRes, stRes] = await Promise.all([api("/api/bulk/table"), api("/api/bulk/status")]);
+      const calls = [api("/api/bulk/table"), api("/api/bulk/status")];
+      if (!bulkRetryDefaultsLoaded) calls.push(api("/api/settings"));
+      const results = await Promise.all(calls);
+      const tblRes = results[0];
+      const stRes = results[1];
+      if (results[2]) {
+        bulkRetryEnabled = !!results[2].smsAutoRetryEnabled;
+        bulkRetryIntervalSec = Number(results[2].smsRetryIntervalSeconds) || 60;
+        bulkRetryMax = results[2].smsMaxRetries != null ? Number(results[2].smsMaxRetries) : 2;
+        bulkRetryDefaultsLoaded = true;
+      }
       if (tblRes.hasTable) {
         const changed = !bulkTable || bulkTable.fileName !== tblRes.fileName || bulkTable.rowCount !== tblRes.rowCount;
         bulkTable = tblRes;
@@ -1729,8 +1909,30 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
         bulkPollTimer = setInterval(pollBulkStatus, 1200);
       }
     } catch (e) { toast(e.message); }
+    if (bulkSubTab === "reports") {
+      await loadBulkReports();
+    } else {
+      renderBulkScreen();
+      refreshBulkPreview(false);
+    }
+  }
+
+  async function loadBulkReports() {
+    try {
+      const data = await api("/api/bulk/campaigns");
+      bulkReports = data.campaigns || [];
+    } catch (e) { toast(e.message); }
     renderBulkScreen();
-    refreshBulkPreview(false);
+  }
+
+  async function openBulkReportDetail(campaignId) {
+    try {
+      const data = await api("/api/bulk/campaigns/" + campaignId);
+      bulkReportDetail = data;
+      bulkReportFilter = "ALL";
+      bulkSubTab = "reports";
+      renderBulkScreen();
+    } catch (e) { toast(e.message); }
   }
 
   async function pollBulkStatus() {
@@ -1741,7 +1943,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
         clearInterval(bulkPollTimer);
         bulkPollTimer = null;
       }
-      if (activeTab === "bulk") renderBulkProgressOnly();
+      if (activeTab === "bulk" && bulkSubTab === "send") renderBulkProgressOnly();
     } catch {}
   }
 
@@ -1779,14 +1981,21 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       const stopBtn = el("button", "danger", "■ " + t("bulkStop"));
       stopBtn.onclick = async () => { await api("/api/bulk/stop", { method:"POST" }); pollBulkStatus(); };
       actions.appendChild(stopBtn);
-    } else if ((st.results || []).length > 0 || st.lastMessage) {
-      const clrBtn = el("button", "ghost", t("bulkClearResults"));
-      clrBtn.onclick = async () => {
-        await api("/api/bulk/clear", { method:"POST", body:JSON.stringify({ clearTable: false }) });
-        bulkStatus = { isRunning: false, totalCount: 0, processedCount: 0, sentCount: 0, failedCount: 0, progress: 0, currentPhone: "", lastMessage: "", results: [] };
-        renderBulkProgressOnly();
-      };
-      actions.appendChild(clrBtn);
+    } else {
+      if ((st.activeCampaignId || -1) > 0) {
+        const viewBtn = el("button", "primary", "📊 " + t("bulkViewReport"));
+        viewBtn.onclick = () => openBulkReportDetail(st.activeCampaignId);
+        actions.appendChild(viewBtn);
+      }
+      if ((st.results || []).length > 0 || st.lastMessage) {
+        const clrBtn = el("button", "ghost", t("bulkClearResults"));
+        clrBtn.onclick = async () => {
+          await api("/api/bulk/clear", { method:"POST", body:JSON.stringify({ clearTable: false }) });
+          bulkStatus = { isRunning: false, activeCampaignId: -1, totalCount: 0, processedCount: 0, sentCount: 0, failedCount: 0, progress: 0, currentPhone: "", lastMessage: "", results: [] };
+          renderBulkProgressOnly();
+        };
+        actions.appendChild(clrBtn);
+      }
     }
     if (actions.children.length > 0) card.appendChild(actions);
 
@@ -1828,14 +2037,10 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
         bulkPreviewTotal = res.totalCount || 0;
         if (bulkPreviewIdx >= bulkPreviewItems.length) bulkPreviewIdx = 0;
       }
-      if (updateDomOnly) {
-        renderBulkPreviewBoxOnly();
-      } else if (activeTab === "bulk") {
-        renderBulkPreviewBoxOnly();
-      }
+      if (activeTab === "bulk" && bulkSubTab === "send") renderBulkPreviewBoxOnly();
     } catch {
       bulkPreviewItems = []; bulkPreviewTotal = 0;
-      renderBulkPreviewBoxOnly();
+      if (activeTab === "bulk" && bulkSubTab === "send") renderBulkPreviewBoxOnly();
     }
   }
 
@@ -1876,6 +2081,156 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     host.appendChild(msg);
   }
 
+  function renderBulkReportsView(wrap) {
+    if (bulkReportDetail && bulkReportDetail.campaign) {
+      const camp = bulkReportDetail.campaign;
+      const items = bulkReportDetail.items || [];
+
+      const topCard = el("div", "setting-card");
+      const headRow = el("div", "card-row");
+      const backBtn = el("button", "ghost", "← " + t("bulkBackToList"));
+      backBtn.onclick = () => { bulkReportDetail = null; loadBulkReports(); };
+      headRow.appendChild(backBtn);
+      headRow.appendChild(el("span", "badge " + statusBadgeClass(camp.status), camp.status));
+      topCard.appendChild(headRow);
+
+      topCard.appendChild(el("div", "title bidi", camp.title));
+      const metaBits = [fmtTime(camp.startedAtMs), (camp.delayMs / 1000) + "s"];
+      if (camp.retryEnabled) metaBits.push("↻ " + camp.maxRetries + "x / " + camp.retryIntervalSeconds + "s");
+      topCard.appendChild(el("div", "meta", metaBits.join(" • ")));
+
+      const counts = { DELIVERED: 0, SENT: 0, RETRYING: 0, FAILED: 0, PENDING: 0 };
+      let retriedCount = 0;
+      items.forEach((it) => {
+        if (counts[it.status] !== undefined) counts[it.status]++;
+        if (it.attemptCount > 1) retriedCount++;
+      });
+      const pills = el("div", "stat-pills");
+      pills.appendChild(el("span", "badge soft", t("bulkTotal") + ": " + items.length));
+      pills.appendChild(el("span", "badge ok", t("bulkDelivered") + ": " + counts.DELIVERED));
+      pills.appendChild(el("span", "badge ok", t("bulkSent") + ": " + counts.SENT));
+      if (counts.RETRYING > 0) pills.appendChild(el("span", "badge warn", t("bulkRetrying") + ": " + counts.RETRYING));
+      if (counts.FAILED > 0) pills.appendChild(el("span", "badge danger", t("bulkFailed") + ": " + counts.FAILED));
+      if (retriedCount > 0) pills.appendChild(el("span", "badge soft", t("bulkRetried") + ": " + retriedCount));
+      topCard.appendChild(pills);
+
+      const actRow = el("div", "chip-row");
+      if (counts.FAILED > 0 || counts.RETRYING > 0) {
+        const rfBtn = el("button", "primary", "↻ " + t("bulkRetryFailedNow"));
+        rfBtn.onclick = async () => {
+          rfBtn.disabled = true;
+          try {
+            const r = await api("/api/bulk/campaigns/" + camp.id + "/retry-failed", { method: "POST" });
+            toast(t("bulkSent") + ": " + (r.sentCount || 0));
+            await openBulkReportDetail(camp.id);
+          } catch (e) { toast(e.message); rfBtn.disabled = false; }
+        };
+        actRow.appendChild(rfBtn);
+      }
+      const csvBtn = el("button", "ghost", "⬇ " + t("bulkExportCsv"));
+      csvBtn.onclick = () => downloadBulkReport(camp.id, "CSV");
+      const txtBtn = el("button", "ghost", "⬇ " + t("bulkExportTxt"));
+      txtBtn.onclick = () => downloadBulkReport(camp.id, "TEXT");
+      const delBtn = el("button", "danger", t("del"));
+      delBtn.onclick = async () => {
+        if (!confirm(t("confirmDel"))) return;
+        await api("/api/bulk/campaigns/" + camp.id, { method: "DELETE" });
+        bulkReportDetail = null;
+        await loadBulkReports();
+      };
+      actRow.appendChild(csvBtn);
+      actRow.appendChild(txtBtn);
+      actRow.appendChild(delBtn);
+      topCard.appendChild(actRow);
+
+      const filterRow = el("div", "chip-row");
+      [["ALL", t("bulkAll")], ["DELIVERED", t("bulkDelivered")], ["SENT", t("bulkSent")], ["RETRYING", t("bulkRetrying")], ["FAILED", t("bulkFailed")]].forEach(([code, lbl]) => {
+        const b = el("button", "chip" + (bulkReportFilter === code ? " active" : ""), lbl);
+        b.onclick = () => { bulkReportFilter = code; renderBulkScreen(); };
+        filterRow.appendChild(b);
+      });
+      topCard.appendChild(filterRow);
+      wrap.appendChild(topCard);
+
+      const filtered = bulkReportFilter === "ALL" ? items : items.filter((it) => it.status === bulkReportFilter);
+      if (!filtered.length) {
+        wrap.appendChild(el("div", "empty", t("noData")));
+        return;
+      }
+      filtered.forEach((it) => {
+        const itemCard = el("div", "setting-card");
+        itemCard.style.padding = "11px 13px";
+        itemCard.style.gap = "6px";
+        const rTop = el("div", "card-row");
+        const left = el("div", "chip-row");
+        left.appendChild(el("span", "meta", "#" + it.rowIndex));
+        left.appendChild(phoneEl(it.phoneNumber));
+        left.appendChild(el("span", "meta", it.attemptCount + " " + t("bulkAttempts")));
+        rTop.appendChild(left);
+        rTop.appendChild(el("span", "badge " + statusBadgeClass(it.status), it.status));
+        itemCard.appendChild(rTop);
+
+        const bodyEl = el("div", "snippet bidi", it.messageBody || "");
+        bodyEl.style.webkitLineClamp = "3";
+        itemCard.appendChild(bodyEl);
+        if (it.lastError) {
+          const errEl = el("div", "meta", it.lastError);
+          errEl.style.color = "var(--danger)";
+          itemCard.appendChild(errEl);
+        }
+
+        const logs = Array.isArray(it.attemptsLog) ? it.attemptsLog : [];
+        if (logs.length > 0) {
+          const logBox = el("div", "retry-log hidden");
+          logs.forEach((lg) => {
+            const lr = el("div", "retry-log-entry");
+            const lgLeft = el("span", null, "#" + lg.attempt + " • " + lg.status + (lg.error ? " — " + lg.error : ""));
+            lr.appendChild(lgLeft);
+            lr.appendChild(el("span", "meta", fmtTime(lg.atMs)));
+            logBox.appendChild(lr);
+          });
+          const toggleBtn = el("button", "ghost", "▸ " + t("bulkAttemptLog") + " (" + logs.length + ")");
+          toggleBtn.style.alignSelf = "flex-start";
+          toggleBtn.style.fontSize = ".78rem";
+          toggleBtn.onclick = () => {
+            const hidden = logBox.classList.toggle("hidden");
+            toggleBtn.textContent = (hidden ? "▸ " : "▾ ") + t("bulkAttemptLog") + " (" + logs.length + ")";
+          };
+          itemCard.appendChild(toggleBtn);
+          itemCard.appendChild(logBox);
+        }
+        wrap.appendChild(itemCard);
+      });
+      return;
+    }
+
+    // Campaigns list
+    if (!bulkReports.length) {
+      wrap.appendChild(el("div", "empty", t("bulkReportsEmpty")));
+      return;
+    }
+    bulkReports.forEach((c) => {
+      const card = el("div", "card");
+      const top = el("div", "card-row");
+      top.appendChild(el("div", "title bidi", c.title));
+      top.appendChild(el("span", "badge " + statusBadgeClass(c.status), c.status));
+      card.appendChild(top);
+      const subBits = [c.sourceType, fmtTime(c.startedAtMs)];
+      if (c.retryEnabled) subBits.push("↻ " + c.maxRetries + "x/" + c.retryIntervalSeconds + "s");
+      card.appendChild(el("div", "meta", subBits.join(" • ")));
+      const pills = el("div", "stat-pills");
+      pills.appendChild(el("span", "badge soft", t("bulkTotal") + ": " + c.totalCount));
+      pills.appendChild(el("span", "badge ok", t("bulkDelivered") + ": " + c.deliveredCount));
+      pills.appendChild(el("span", "badge ok", t("bulkSent") + ": " + c.sentCount));
+      if (c.retryingCount > 0) pills.appendChild(el("span", "badge warn", t("bulkRetrying") + ": " + c.retryingCount));
+      if (c.failedCount > 0) pills.appendChild(el("span", "badge danger", t("bulkFailed") + ": " + c.failedCount));
+      if (c.retriedItemCount > 0) pills.appendChild(el("span", "badge soft", t("bulkRetried") + ": " + c.retriedItemCount));
+      card.appendChild(pills);
+      card.onclick = () => openBulkReportDetail(c.id);
+      wrap.appendChild(card);
+    });
+  }
+
   function renderBulkScreen() {
     const area = $("bulkArea");
     area.innerHTML = "";
@@ -1887,9 +2242,27 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     wrap.style.flexDirection = "column";
     wrap.style.gap = "12px";
 
-    // Header + mode toggle
+    // Header + sub-tabs (New Campaign / Reports)
     const headCard = el("div", "setting-card");
-    headCard.appendChild(el("div", "title", t("bulkTitle")));
+    const titleRow = el("div", "card-row");
+    titleRow.appendChild(el("div", "title", t("bulkTitle")));
+    const subTabs = el("div", "bulk-subtabs");
+    const sendTabBtn = el("button", bulkSubTab === "send" ? "primary" : "ghost", "📤 " + t("bulkTabSend"));
+    sendTabBtn.onclick = () => { bulkSubTab = "send"; bulkReportDetail = null; renderBulkScreen(); refreshBulkPreview(true); };
+    const repTabBtn = el("button", bulkSubTab === "reports" ? "primary" : "ghost", "📊 " + t("bulkTabReports"));
+    repTabBtn.onclick = () => { bulkSubTab = "reports"; bulkReportDetail = null; loadBulkReports(); };
+    subTabs.appendChild(sendTabBtn);
+    subTabs.appendChild(repTabBtn);
+    titleRow.appendChild(subTabs);
+    headCard.appendChild(titleRow);
+
+    if (bulkSubTab === "reports") {
+      wrap.appendChild(headCard);
+      renderBulkReportsView(wrap);
+      area.appendChild(wrap);
+      return;
+    }
+
     const modeRow = el("div", "chip-row");
     const textBtn = el("button", bulkMode === "text" ? "primary" : "ghost", "📝 " + t("bulkModeText"));
     textBtn.onclick = () => { bulkMode = "text"; renderBulkScreen(); refreshBulkPreview(true); };
@@ -1966,8 +2339,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
         fileCard.appendChild(info);
 
         // Phone column selector
-        const colLbl = el("div", "meta", t("bulkPhoneCol"));
-        fileCard.appendChild(colLbl);
+        fileCard.appendChild(el("div", "meta", t("bulkPhoneCol")));
         const colRow = el("div", "chip-row");
         (bulkTable.headers || []).forEach((h, idx) => {
           const b = el("button", idx === bulkPhoneCol ? "primary" : "ghost", h);
@@ -1976,7 +2348,7 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
         });
         fileCard.appendChild(colRow);
 
-        // Placeholder insert chips
+        // Placeholder insert chips (ONLY in Excel/CSV File mode!)
         fileCard.appendChild(el("div", "meta", t("bulkPlaceholders")));
         const phRow = el("div", "chip-row");
         (bulkTable.headers || []).forEach((h) => {
@@ -2023,14 +2395,22 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
       wrap.appendChild(fileCard);
     }
 
-    // Template & send controls
+    // Message & controls (plain text in Text mode; {} template ONLY in File mode)
     const tplCard = el("div", "setting-card");
-    const tplLbl = el("label", "field", t("bulkTemplateLabel"));
+    const isTextMode = bulkMode === "text";
+    if (isTextMode) {
+      const note = el("div", "meta", t("bulkPlainModeNote"));
+      note.style.padding = "8px 10px";
+      note.style.borderRadius = "10px";
+      note.style.background = "var(--surface2)";
+      tplCard.appendChild(note);
+    }
+    const tplLbl = el("label", "field", isTextMode ? t("bulkPlainMsgLabel") : t("bulkTemplateLabel"));
     const tplTa = document.createElement("textarea");
     tplTa.id = "bulkTemplateInput";
     tplTa.rows = 5;
     tplTa.dir = "auto";
-    tplTa.placeholder = t("bulkTemplateHint");
+    tplTa.placeholder = isTextMode ? t("bulkPlainMsgHint") : t("bulkTemplateHint");
     tplTa.value = bulkTemplate;
     tplTa.style.minHeight = "110px";
     tplTa.style.unicodeBidi = "plaintext";
@@ -2038,19 +2418,68 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
     tplLbl.appendChild(tplTa);
     tplCard.appendChild(tplLbl);
 
+    // Custom delay input in seconds (replaces preset dropdown)
     const delayRow = el("div", "chip-row");
     delayRow.appendChild(el("span", "meta", t("bulkDelay")));
-    const delaySel = document.createElement("select");
-    [[300,"0.3s"],[800,"0.8s"],[1500,"1.5s"],[3000,"3.0s"],[5000,"5.0s"]].forEach(([ms, lbl]) => {
-      const o = el("option", null, lbl); o.value = String(ms); delaySel.appendChild(o);
-    });
-    delaySel.value = String(bulkDelayMs);
-    delaySel.onchange = () => { bulkDelayMs = Number(delaySel.value) || 800; };
-    delayRow.appendChild(delaySel);
+    const delayInp = document.createElement("input");
+    delayInp.id = "bulkDelayInput";
+    delayInp.type = "number";
+    delayInp.step = "0.1";
+    delayInp.min = "0";
+    delayInp.max = "300";
+    delayInp.dir = "ltr";
+    delayInp.style.width = "110px";
+    delayInp.value = String((bulkDelayMs / 1000).toFixed(bulkDelayMs % 1000 === 0 ? 0 : 1));
+    delayInp.oninput = () => {
+      const parsed = parseCustomDelaySecondsMs(delayInp.value);
+      if (parsed !== null) bulkDelayMs = parsed;
+    };
+    delayRow.appendChild(delayInp);
     const refBtn = el("button", "ghost", "↻ " + t("bulkRefreshPreview"));
     refBtn.onclick = () => refreshBulkPreview(true);
     delayRow.appendChild(refBtn);
     tplCard.appendChild(delayRow);
+
+    // Per-campaign Auto-Retry controls
+    const retryBox = el("div");
+    retryBox.style.padding = "10px 12px";
+    retryBox.style.borderRadius = "12px";
+    retryBox.style.background = "var(--surface2)";
+    retryBox.style.border = "1px solid var(--border)";
+    retryBox.style.display = "flex";
+    retryBox.style.flexDirection = "column";
+    retryBox.style.gap = "8px";
+    const rtLbl = el("label", "chip-row");
+    rtLbl.style.cursor = "pointer";
+    const rtCb = document.createElement("input");
+    rtCb.id = "bulkRetryEnabled";
+    rtCb.type = "checkbox";
+    rtCb.checked = bulkRetryEnabled;
+    rtCb.onchange = () => { bulkRetryEnabled = rtCb.checked; renderBulkScreen(); };
+    rtLbl.appendChild(rtCb);
+    rtLbl.appendChild(document.createTextNode(t("bulkRetryTitle")));
+    retryBox.appendChild(rtLbl);
+    if (bulkRetryEnabled) {
+      const rFields = el("div", "chip-row");
+      const intWrap = el("label", "field", t("retryIntervalSec"));
+      const intInp = document.createElement("input");
+      intInp.id = "bulkRetryIntervalInput";
+      intInp.type = "number"; intInp.min = "5"; intInp.max = "86400"; intInp.dir = "ltr"; intInp.style.width = "120px";
+      intInp.value = String(bulkRetryIntervalSec);
+      intInp.oninput = () => { bulkRetryIntervalSec = Math.max(5, Math.min(86400, Number(normalizeDigitsStr(intInp.value)) || 60)); };
+      intWrap.appendChild(intInp);
+      const maxWrap = el("label", "field", t("retryMaxCount"));
+      const maxInp = document.createElement("input");
+      maxInp.id = "bulkRetryMaxInput";
+      maxInp.type = "number"; maxInp.min = "0"; maxInp.max = "10"; maxInp.dir = "ltr"; maxInp.style.width = "100px";
+      maxInp.value = String(bulkRetryMax);
+      maxInp.oninput = () => { bulkRetryMax = Math.max(0, Math.min(10, Number(normalizeDigitsStr(maxInp.value)) || 0)); };
+      maxWrap.appendChild(maxInp);
+      rFields.appendChild(intWrap);
+      rFields.appendChild(maxWrap);
+      retryBox.appendChild(rFields);
+    }
+    tplCard.appendChild(retryBox);
 
     const previewHost = el("div", "bulk-preview-box");
     previewHost.id = "bulkPreviewHost";
@@ -2058,9 +2487,13 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
 
     const sendBtn = el("button", "primary", "📤 " + t("bulkSend") + " (" + bulkPreviewTotal + ")");
     sendBtn.id = "bulkStartSendBtn";
+    sendBtn.style.minHeight = "48px";
     sendBtn.disabled = bulkStatus.isRunning || bulkPreviewTotal === 0;
     sendBtn.onclick = async () => {
       if (bulkPreviewTotal <= 0) { toast(t("bulkNoRecipients")); return; }
+      const parsedDelay = parseCustomDelaySecondsMs(delayInp.value);
+      const finalDelayMs = parsedDelay !== null ? parsedDelay : bulkDelayMs;
+      bulkDelayMs = finalDelayMs;
       if (!confirm(t("bulkConfirm") + " (" + bulkPreviewTotal + ")")) return;
       try {
         await api("/api/bulk/send", {
@@ -2069,9 +2502,13 @@ html[dir="rtl"] .drawer-bg{justify-content:flex-start}
             useTextList: bulkMode === "text",
             rawText: bulkRawText,
             phoneColumnIndex: bulkPhoneCol,
+            sourceLabel: bulkMode === "file" ? (bulkTable?.fileName || "") : "",
             template: bulkTemplate,
             deduplicate: bulkDeduplicate,
-            delayMs: bulkDelayMs
+            delayMs: finalDelayMs,
+            retryEnabled: bulkRetryEnabled,
+            retryIntervalSeconds: bulkRetryIntervalSec,
+            maxRetries: bulkRetryMax
           })
         });
         if (!bulkPollTimer) bulkPollTimer = setInterval(pollBulkStatus, 1200);

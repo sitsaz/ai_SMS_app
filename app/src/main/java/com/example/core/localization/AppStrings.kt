@@ -533,6 +533,52 @@ interface AppStrings {
     val bulkSmsResultsTitle: String
     val bulkSmsSendPermissionMissing: String
     val bulkSmsOffloadActionShort: String
+    // Mute sender
+    val muteSender: String
+    val unmuteSender: String
+    val senderMutedBadge: String
+    val senderMutedToast: String
+    val senderUnmutedToast: String
+    val mutedSendersTitle: String
+    val mutedSendersEmpty: String
+    // FAB submenu
+    val fabMenuNewSms: String
+    val fabMenuBulkSms: String
+    val fabMenuBulkReports: String
+    val fabMenuClose: String
+    // Bulk SMS updates (plain mode, custom delay, retry)
+    val bulkSmsPlainMessageLabel: String
+    val bulkSmsPlainMessageHint: String
+    val bulkSmsPlainModeNote: String
+    val bulkSmsCustomDelayLabel: String
+    val bulkSmsCustomDelayHint: String
+    val bulkSmsRetryTitle: String
+    val bulkSmsRetryToggle: String
+    val bulkSmsRetryIntervalSeconds: String
+    val bulkSmsRetryMaxAttempts: String
+    val bulkSmsReportsButton: String
+    // Global SMS retry settings
+    val smsRetrySectionTitle: String
+    val smsRetryEnabledLabel: String
+    val smsRetryIntervalLabel: String
+    val smsRetryMaxLabel: String
+    val smsRetryHint: String
+    // Bulk Reports screen
+    val bulkReportsTitle: String
+    val bulkReportsEmpty: String
+    val bulkReportsFilterAll: String
+    val bulkReportsFilterDelivered: String
+    val bulkReportsFilterSent: String
+    val bulkReportsFilterRetrying: String
+    val bulkReportsFilterFailed: String
+    val bulkReportsRetryFailedNow: String
+    val bulkReportsExportCsv: String
+    val bulkReportsExportText: String
+    val bulkReportsDelete: String
+    val bulkReportsAttemptLog: String
+    val bulkReportsAttemptsLabel: String
+    val bulkReportsRetriedCount: String
+    val bulkReportsViewReport: String
 }
 
 private object EnglishStrings : AppStrings {
@@ -1066,6 +1112,47 @@ private object EnglishStrings : AppStrings {
     override val bulkSmsResultsTitle = "Send Log"
     override val bulkSmsSendPermissionMissing = "Grant SMS send permission before starting bulk send."
     override val bulkSmsOffloadActionShort = "Unload"
+    override val muteSender = "Mute"
+    override val unmuteSender = "Unmute"
+    override val senderMutedBadge = "Muted"
+    override val senderMutedToast = "Sender muted"
+    override val senderUnmutedToast = "Sender unmuted"
+    override val mutedSendersTitle = "Muted Senders"
+    override val mutedSendersEmpty = "No muted senders. Mute any contact from a conversation or by long-pressing a thread."
+    override val fabMenuNewSms = "New SMS"
+    override val fabMenuBulkSms = "Bulk SMS"
+    override val fabMenuBulkReports = "Bulk Reports"
+    override val fabMenuClose = "Close"
+    override val bulkSmsPlainMessageLabel = "Message text (same for all numbers)"
+    override val bulkSmsPlainMessageHint = "Write the SMS text to send to every number in the list..."
+    override val bulkSmsPlainModeNote = "In Phone List mode, one identical message is sent to all numbers. Switch to Excel / CSV File mode to personalize with {Column} placeholders."
+    override val bulkSmsCustomDelayLabel = "Custom delay between SMS (seconds)"
+    override val bulkSmsCustomDelayHint = "e.g. 0, 0.5, 2, 10"
+    override val bulkSmsRetryTitle = "Auto-Retry Undelivered SMS"
+    override val bulkSmsRetryToggle = "Retry undelivered / failed messages"
+    override val bulkSmsRetryIntervalSeconds = "Retry interval (seconds)"
+    override val bulkSmsRetryMaxAttempts = "Max retries"
+    override val bulkSmsReportsButton = "Bulk Reports"
+    override val smsRetrySectionTitle = "Auto-Retry Undelivered SMS"
+    override val smsRetryEnabledLabel = "Automatically retry undelivered SMS"
+    override val smsRetryIntervalLabel = "Interval between retries (seconds)"
+    override val smsRetryMaxLabel = "Max retry attempts"
+    override val smsRetryHint = "Retries failed or undelivered outgoing SMS automatically on the configured interval."
+    override val bulkReportsTitle = "Bulk SMS Reports"
+    override val bulkReportsEmpty = "No bulk SMS campaigns recorded yet."
+    override val bulkReportsFilterAll = "All"
+    override val bulkReportsFilterDelivered = "Delivered"
+    override val bulkReportsFilterSent = "Sent"
+    override val bulkReportsFilterRetrying = "Retrying"
+    override val bulkReportsFilterFailed = "Failed"
+    override val bulkReportsRetryFailedNow = "Retry Failed"
+    override val bulkReportsExportCsv = "Export CSV"
+    override val bulkReportsExportText = "Export TXT"
+    override val bulkReportsDelete = "Delete Report"
+    override val bulkReportsAttemptLog = "Attempt Log"
+    override val bulkReportsAttemptsLabel = "attempts"
+    override val bulkReportsRetriedCount = "Retried"
+    override val bulkReportsViewReport = "View Report"
 }
 
 private object PersianStrings : AppStrings {
@@ -1599,6 +1686,47 @@ private object PersianStrings : AppStrings {
     override val bulkSmsResultsTitle = "گزارش ارسال"
     override val bulkSmsSendPermissionMissing = "ابتدا مجوز ارسال پیامک (SEND_SMS) را فعال کنید."
     override val bulkSmsOffloadActionShort = "تخلیه رم"
+    override val muteSender = "بی‌صدا کردن"
+    override val unmuteSender = "رفع بی‌صدا"
+    override val senderMutedBadge = "بی‌صدا"
+    override val senderMutedToast = "اعلان‌های این مخاطب بی‌صدا شد"
+    override val senderUnmutedToast = "اعلان‌های این مخاطب فعال شد"
+    override val mutedSendersTitle = "مخاطبین بی‌صدا شده (Muted)"
+    override val mutedSendersEmpty = "هیچ مخاطبی بی‌صدا نشده است. از داخل گفتگو یا با نگه داشتن روی گفتگو می‌توانید پیام‌های یک مخاطب را بی‌صدا کنید."
+    override val fabMenuNewSms = "پیام جدید"
+    override val fabMenuBulkSms = "ارسال پیامک گروهی"
+    override val fabMenuBulkReports = "گزارش پیامک‌های گروهی"
+    override val fabMenuClose = "بستن"
+    override val bulkSmsPlainMessageLabel = "متن پیامک (یکسان برای همه شماره‌ها)"
+    override val bulkSmsPlainMessageHint = "متن پیامکی که برای همه شماره‌های لیست ارسال می‌شود را بنویسید..."
+    override val bulkSmsPlainModeNote = "در حالت لیست شماره، یک متن یکسان به همه شماره‌ها ارسال می‌شود. برای شخصی‌سازی با {عنوان ستون} از حالت فایل اکسل / CSV استفاده کنید."
+    override val bulkSmsCustomDelayLabel = "زمان دلخواه بین هر ارسال (ثانیه)"
+    override val bulkSmsCustomDelayHint = "مثلاً 0، 0.5، 2، 10"
+    override val bulkSmsRetryTitle = "تکرار ارسال پیامک‌های دلیور نشده"
+    override val bulkSmsRetryToggle = "تکرار خودکار پیامک‌های ناموفق / دلیور نشده"
+    override val bulkSmsRetryIntervalSeconds = "فاصله هر تکرار (ثانیه)"
+    override val bulkSmsRetryMaxAttempts = "تعداد دفعات تکرار"
+    override val bulkSmsReportsButton = "گزارش‌ها"
+    override val smsRetrySectionTitle = "تکرار خودکار ارسال پیامک‌های دلیور نشده"
+    override val smsRetryEnabledLabel = "تکرار خودکار پیامک‌های ناموفق / دلیور نشده"
+    override val smsRetryIntervalLabel = "بازه زمانی هر تکرار (ثانیه)"
+    override val smsRetryMaxLabel = "حداکثر تعداد دفعات تکرار"
+    override val smsRetryHint = "پیامک‌های ارسالی که ارسال یا تحویل آن‌ها ناموفق باشد به صورت خودکار با بازه زمانی مشخص دوباره ارسال می‌شوند."
+    override val bulkReportsTitle = "گزارش پیامک‌های گروهی"
+    override val bulkReportsEmpty = "هنوز گزارشی از ارسال پیامک گروهی ثبت نشده است."
+    override val bulkReportsFilterAll = "همه"
+    override val bulkReportsFilterDelivered = "تحویل‌شده"
+    override val bulkReportsFilterSent = "ارسال‌شده"
+    override val bulkReportsFilterRetrying = "در انتظار تکرار"
+    override val bulkReportsFilterFailed = "ناموفق"
+    override val bulkReportsRetryFailedNow = "تکرار ناموفق‌ها"
+    override val bulkReportsExportCsv = "خروجی CSV"
+    override val bulkReportsExportText = "خروجی TXT"
+    override val bulkReportsDelete = "حذف گزارش"
+    override val bulkReportsAttemptLog = "تاریخچه تلاش‌ها"
+    override val bulkReportsAttemptsLabel = "تلاش"
+    override val bulkReportsRetriedCount = "تکرارشده"
+    override val bulkReportsViewReport = "مشاهده گزارش"
 }
 
 fun englishStrings(): AppStrings = EnglishStrings

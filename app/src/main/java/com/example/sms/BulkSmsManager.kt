@@ -1,6 +1,13 @@
 package com.example.sms
 
 import com.example.core.links.LinkExtractor
+import com.example.data.local.BulkAttemptLogCodec
+import com.example.data.local.BulkCampaignEntity
+import com.example.data.local.BulkCampaignItemEntity
+import com.example.data.local.BulkCampaignStatus
+import com.example.data.local.BulkCampaignSummary
+import com.example.data.local.BulkItemStatus
+import com.example.data.local.BulkReportDao
 import com.example.data.sms.SmsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -8,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,8 +52,20 @@ data class BulkSmsDeliveryResult(
     val error: String? = null
 )
 
+data class BulkCampaignOptions(
+    val title: String = "",
+    val sourceType: String = "TEXT",
+    val sourceLabel: String = "",
+    val templateText: String = "",
+    val delayMs: Long = 800L,
+    val retryEnabled: Boolean = false,
+    val retryIntervalSeconds: Int = 60,
+    val maxRetries: Int = 2
+)
+
 data class BulkSmsSendState(
     val isRunning: Boolean = false,
+    val activeCampaignId: Long? = null,
     val totalCount: Int = 0,
     val sentCount: Int = 0,
     val failedCount: Int = 0,
@@ -82,6 +103,21 @@ object BulkSmsParser {
         val digits = ascii.filter { it.isDigit() }
         if (digits.length !in 3..16) return ""
         return if (hasPlus) "+$digits" else digits
+    }
+
+    /**
+     * Parses custom delay input expressed in seconds (accepts Persian/Arabic digits and decimals).
+     * Clamped safely to 0..300 seconds (0..300_000 ms).
+     */
+    fun parseCustomDelayMs(rawSeconds: String): Long? {
+        val normalized = LinkExtractor.toAsciiDigits(rawSeconds.trim())
+            .replace('٫', '.')
+            .replace(',', '.')
+            .replace('،', '.')
+        if (normalized.isEmpty()) return null
+        val seconds = normalized.toDoubleOrNull() ?: return null
+        if (seconds < 0.0 || seconds.isNaN() || seconds.isInfinite()) return null
+        return (seconds.coerceIn(0.0, 300.0) * 1000.0).toLong()
     }
 
     fun parsePhoneList(rawText: String, deduplicate: Boolean = true): List<String> {
@@ -534,7 +570,9 @@ object BulkSmsParser {
 }
 
 class BulkSmsManager(
-    private val smsRepository: SmsRepository
+    private val smsRepository: SmsRepository,
+    private val bulkReportDao: BulkReportDao? = null,
+    private val smsRetryManagerProvider: (() -> SmsRetryManager)? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sendJob: Job? = null
@@ -544,6 +582,21 @@ class BulkSmsManager(
 
     private val _loadedTable = MutableStateFlow<BulkSmsTable?>(null)
     val loadedTable: StateFlow<BulkSmsTable?> = _loadedTable.asStateFlow()
+
+    fun observeCampaignSummaries(): Flow<List<BulkCampaignSummary>> =
+        bulkReportDao?.observeCampaignSummaries() ?: emptyFlow()
+
+    fun observeCampaignItems(campaignId: Long): Flow<List<BulkCampaignItemEntity>> =
+        bulkReportDao?.observeCampaignItems(campaignId) ?: emptyFlow()
+
+    suspend fun getCampaignSummariesOnce(): List<BulkCampaignSummary> =
+        bulkReportDao?.getCampaignSummariesOnce().orEmpty()
+
+    suspend fun getCampaignById(campaignId: Long): BulkCampaignEntity? =
+        bulkReportDao?.getCampaignById(campaignId)
+
+    suspend fun getCampaignItemsOnce(campaignId: Long): List<BulkCampaignItemEntity> =
+        bulkReportDao?.getCampaignItemsOnce(campaignId).orEmpty()
 
     fun setLoadedTable(table: BulkSmsTable?) {
         _loadedTable.value = table
@@ -558,7 +611,8 @@ class BulkSmsManager(
     fun startSending(
         recipients: List<BulkSmsRecipient>,
         delayMs: Long = 800L,
-        isPersian: Boolean = false
+        isPersian: Boolean = false,
+        options: BulkCampaignOptions = BulkCampaignOptions(delayMs = delayMs)
     ) {
         if (_sendState.value.isRunning) return
         if (recipients.isEmpty()) {
@@ -568,10 +622,60 @@ class BulkSmsManager(
             )
             return
         }
-        val safeDelay = delayMs.coerceIn(0L, 10_000L)
+        val safeDelay = options.delayMs.coerceIn(0L, 300_000L)
+        val safeRetryInterval = options.retryIntervalSeconds.coerceIn(5, 86_400)
+        val safeMaxRetries = if (options.retryEnabled) options.maxRetries.coerceIn(0, 10) else 0
+        val effectiveTitle = options.title.trim().ifBlank {
+            if (options.sourceType == "FILE" && options.sourceLabel.isNotBlank()) {
+                options.sourceLabel
+            } else if (isPersian) {
+                "ارسال گروهی متنی (${recipients.size})"
+            } else {
+                "Text Bulk SMS (${recipients.size})"
+            }
+        }
+
         sendJob = scope.launch {
+            val startedAt = System.currentTimeMillis()
+            var campaignId: Long? = null
+            var itemIds: List<Long> = emptyList()
+            val dao = bulkReportDao
+            if (dao != null) {
+                campaignId = dao.insertCampaign(
+                    BulkCampaignEntity(
+                        title = effectiveTitle,
+                        sourceType = options.sourceType,
+                        sourceLabel = options.sourceLabel,
+                        templateText = options.templateText,
+                        delayMs = safeDelay,
+                        retryEnabled = options.retryEnabled && safeMaxRetries > 0,
+                        retryIntervalSeconds = safeRetryInterval,
+                        maxRetries = safeMaxRetries,
+                        totalCount = recipients.size,
+                        status = BulkCampaignStatus.RUNNING.name,
+                        startedAtMs = startedAt
+                    )
+                )
+                val initialEntities = recipients.map { rec ->
+                    BulkCampaignItemEntity(
+                        campaignId = campaignId,
+                        rowIndex = rec.rowIndex,
+                        phoneNumber = rec.phoneNumber,
+                        messageBody = rec.messageBody,
+                        status = BulkItemStatus.PENDING.name,
+                        attemptCount = 0,
+                        maxRetries = safeMaxRetries,
+                        retryIntervalSeconds = safeRetryInterval,
+                        createdAtMs = startedAt,
+                        updatedAtMs = startedAt
+                    )
+                }
+                itemIds = dao.insertCampaignItems(initialEntities)
+            }
+
             _sendState.value = BulkSmsSendState(
                 isRunning = true,
+                activeCampaignId = campaignId,
                 totalCount = recipients.size,
                 sentCount = 0,
                 failedCount = 0,
@@ -581,14 +685,51 @@ class BulkSmsManager(
             )
             var sent = 0
             var failed = 0
+            var scheduledRetries = 0
             val results = mutableListOf<BulkSmsDeliveryResult>()
             try {
                 recipients.forEachIndexed { index, item ->
+                    val itemId = itemIds.getOrNull(index)
+                    val itemEntity = if (dao != null && itemId != null) dao.getCampaignItemById(itemId) else null
+                    val attemptTime = System.currentTimeMillis()
+                    if (dao != null && itemEntity != null) {
+                        dao.updateCampaignItem(
+                            itemEntity.copy(
+                                status = BulkItemStatus.SENDING.name,
+                                attemptCount = 1,
+                                updatedAtMs = attemptTime
+                            )
+                        )
+                    }
                     _sendState.update { it.copy(currentPhone = item.phoneNumber) }
-                    val res = smsRepository.sendSmsMessage(item.phoneNumber, item.messageBody, null)
+                    val res = smsRepository.sendSmsMessageWithId(
+                        address = item.phoneNumber,
+                        body = item.messageBody,
+                        existingThreadId = null,
+                        skipAutoRetryOnFailure = true
+                    )
+                    val doneTime = System.currentTimeMillis()
                     res.fold(
-                        onSuccess = {
+                        onSuccess = { dispatched ->
                             sent++
+                            if (dao != null && itemEntity != null) {
+                                val logJson = BulkAttemptLogCodec.append(
+                                    rawJson = itemEntity.attemptsLogJson,
+                                    attempt = 1,
+                                    status = BulkItemStatus.SENT.name,
+                                    atMs = doneTime
+                                )
+                                dao.updateCampaignItem(
+                                    itemEntity.copy(
+                                        lastSmsLocalId = dispatched.localMessageId,
+                                        status = BulkItemStatus.SENT.name,
+                                        attemptCount = 1,
+                                        lastError = "",
+                                        attemptsLogJson = logJson,
+                                        updatedAtMs = doneTime
+                                    )
+                                )
+                            }
                             results.add(
                                 BulkSmsDeliveryResult(
                                     rowIndex = item.rowIndex,
@@ -599,14 +740,58 @@ class BulkSmsManager(
                             )
                         },
                         onFailure = { err ->
+                            val errMsg = err.localizedMessage ?: "Send failed"
                             failed++
+                            val willRetry = options.retryEnabled && safeMaxRetries > 0
+                            if (dao != null && itemEntity != null) {
+                                val nextAt = if (willRetry) doneTime + safeRetryInterval * 1000L else 0L
+                                val nextStatus = if (willRetry) BulkItemStatus.RETRYING.name else BulkItemStatus.FAILED.name
+                                val logJson = BulkAttemptLogCodec.append(
+                                    rawJson = itemEntity.attemptsLogJson,
+                                    attempt = 1,
+                                    status = nextStatus,
+                                    error = errMsg,
+                                    atMs = doneTime
+                                )
+                                dao.updateCampaignItem(
+                                    itemEntity.copy(
+                                        status = nextStatus,
+                                        attemptCount = 1,
+                                        nextRetryAtMs = nextAt,
+                                        lastError = errMsg,
+                                        attemptsLogJson = logJson,
+                                        updatedAtMs = doneTime
+                                    )
+                                )
+                                if (willRetry && campaignId != null) {
+                                    scheduledRetries++
+                                    dao.upsertRetryEntry(
+                                        com.example.data.local.SmsRetryQueueEntity(
+                                            smsLocalId = -(itemEntity.id),
+                                            threadId = 0L,
+                                            address = item.phoneNumber,
+                                            body = item.messageBody,
+                                            attemptCount = 1,
+                                            maxRetries = safeMaxRetries,
+                                            retryIntervalSeconds = safeRetryInterval,
+                                            nextRetryAtMs = nextAt,
+                                            status = com.example.data.local.SmsRetryStatus.PENDING.name,
+                                            lastError = errMsg,
+                                            bulkCampaignId = campaignId,
+                                            bulkItemId = itemEntity.id,
+                                            createdAtMs = doneTime,
+                                            updatedAtMs = doneTime
+                                        )
+                                    )
+                                }
+                            }
                             results.add(
                                 BulkSmsDeliveryResult(
                                     rowIndex = item.rowIndex,
                                     phoneNumber = item.phoneNumber,
                                     messageBody = item.messageBody,
                                     success = false,
-                                    error = err.localizedMessage ?: "Send failed"
+                                    error = errMsg
                                 )
                             )
                         }
@@ -622,18 +807,35 @@ class BulkSmsManager(
                         delay(safeDelay)
                     }
                 }
+                if (campaignId != null && dao != null) {
+                    val hasRetrying = scheduledRetries > 0 || dao.countRetryingItems(campaignId) > 0
+                    val finalStatus = if (hasRetrying) {
+                        BulkCampaignStatus.RETRYING.name
+                    } else {
+                        BulkCampaignStatus.COMPLETED.name
+                    }
+                    dao.updateCampaignStatus(campaignId, finalStatus, System.currentTimeMillis())
+                    if (hasRetrying) {
+                        runCatching { smsRetryManagerProvider?.invoke()?.scheduleNextAlarm() }
+                    }
+                }
                 _sendState.update {
                     it.copy(
                         isRunning = false,
                         currentPhone = "",
                         lastMessage = if (isPersian) {
-                            "ارسال گروهی پایان یافت: $sent موفق، $failed ناموفق."
+                            "ارسال گروهی پایان یافت: $sent موفق، $failed ناموفق" +
+                                if (scheduledRetries > 0) " ($scheduledRetries در صف تکرار)" else "."
                         } else {
-                            "Bulk send complete: $sent sent, $failed failed."
+                            "Bulk send complete: $sent sent, $failed failed" +
+                                if (scheduledRetries > 0) " ($scheduledRetries queued for retry)" else "."
                         }
                     )
                 }
             } catch (_: CancellationException) {
+                if (campaignId != null && dao != null) {
+                    dao.updateCampaignStatus(campaignId, BulkCampaignStatus.STOPPED.name, System.currentTimeMillis())
+                }
                 _sendState.update {
                     it.copy(
                         isRunning = false,
@@ -654,5 +856,137 @@ class BulkSmsManager(
     fun cancelSending() {
         sendJob?.cancel()
         sendJob = null
+    }
+
+    suspend fun retryFailedInCampaign(campaignId: Long, isPersian: Boolean): Int {
+        val dao = bulkReportDao ?: return 0
+        if (_sendState.value.isRunning) return 0
+        val campaign = dao.getCampaignById(campaignId) ?: return 0
+        val toRetry = dao.getCampaignItemsOnce(campaignId).filter {
+            it.status == BulkItemStatus.FAILED.name || it.status == BulkItemStatus.RETRYING.name
+        }
+        if (toRetry.isEmpty()) return 0
+
+        dao.cancelPendingRetriesForCampaign(campaignId, System.currentTimeMillis())
+        dao.updateCampaignStatus(campaignId, BulkCampaignStatus.RETRYING.name, 0L)
+
+        var successCount = 0
+        val safeDelay = campaign.delayMs.coerceIn(0L, 10_000L)
+        toRetry.forEachIndexed { idx, item ->
+            val nextAttempt = item.attemptCount + 1
+            val res = smsRepository.sendSmsMessageWithId(
+                address = item.phoneNumber,
+                body = item.messageBody,
+                existingThreadId = null,
+                isRetryAttempt = true,
+                skipAutoRetryOnFailure = true
+            )
+            val now = System.currentTimeMillis()
+            res.fold(
+                onSuccess = { dispatched ->
+                    successCount++
+                    val logJson = BulkAttemptLogCodec.append(
+                        rawJson = item.attemptsLogJson,
+                        attempt = nextAttempt,
+                        status = BulkItemStatus.SENT.name,
+                        error = if (isPersian) "تلاش مجدد دستی" else "Manual retry",
+                        atMs = now
+                    )
+                    dao.updateCampaignItem(
+                        item.copy(
+                            lastSmsLocalId = dispatched.localMessageId,
+                            status = BulkItemStatus.SENT.name,
+                            attemptCount = nextAttempt,
+                            nextRetryAtMs = 0L,
+                            lastError = "",
+                            attemptsLogJson = logJson,
+                            updatedAtMs = now
+                        )
+                    )
+                },
+                onFailure = { err ->
+                    val errMsg = err.localizedMessage ?: "Retry failed"
+                    val logJson = BulkAttemptLogCodec.append(
+                        rawJson = item.attemptsLogJson,
+                        attempt = nextAttempt,
+                        status = BulkItemStatus.FAILED.name,
+                        error = errMsg,
+                        atMs = now
+                    )
+                    dao.updateCampaignItem(
+                        item.copy(
+                            status = BulkItemStatus.FAILED.name,
+                            attemptCount = nextAttempt,
+                            nextRetryAtMs = 0L,
+                            lastError = errMsg,
+                            attemptsLogJson = logJson,
+                            updatedAtMs = now
+                        )
+                    )
+                }
+            )
+            if (safeDelay > 0L && idx < toRetry.lastIndex) delay(safeDelay)
+        }
+        dao.updateCampaignStatus(campaignId, BulkCampaignStatus.COMPLETED.name, System.currentTimeMillis())
+        return successCount
+    }
+
+    suspend fun deleteCampaign(campaignId: Long) {
+        val dao = bulkReportDao ?: return
+        dao.cancelPendingRetriesForCampaign(campaignId, System.currentTimeMillis())
+        dao.deleteCampaignById(campaignId)
+    }
+
+    suspend fun exportCampaignReport(campaignId: Long, asCsv: Boolean, isPersian: Boolean): String {
+        val dao = bulkReportDao ?: return ""
+        val campaign = dao.getCampaignById(campaignId) ?: return ""
+        val items = dao.getCampaignItemsOnce(campaignId)
+        val dateFmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+        return if (asCsv) {
+            buildString {
+                // UTF-8 BOM for clean Persian rendering in Microsoft Excel
+                append('\uFEFF')
+                append("Row,Phone,Status,Attempts,LastError,UpdatedAt,Message,RetryLog\n")
+                for (item in items) {
+                    val logSummary = BulkAttemptLogCodec.decode(item.attemptsLogJson)
+                        .joinToString(" | ") { e ->
+                            "#${e.attempt}:${e.status}${if (e.error.isNotBlank()) "(${e.error})" else ""}"
+                        }
+                    append(csvEscape(item.rowIndex.toString())).append(',')
+                    append(csvEscape(item.phoneNumber)).append(',')
+                    append(csvEscape(item.status)).append(',')
+                    append(csvEscape(item.attemptCount.toString())).append(',')
+                    append(csvEscape(item.lastError)).append(',')
+                    append(csvEscape(dateFmt.format(java.util.Date(item.updatedAtMs)))).append(',')
+                    append(csvEscape(item.messageBody)).append(',')
+                    append(csvEscape(logSummary)).append('\n')
+                }
+            }
+        } else {
+            buildString {
+                append(if (isPersian) "گزارش کمپین: " else "Campaign Report: ").append(campaign.title).append('\n')
+                append(if (isPersian) "تعداد کل: " else "Total: ").append(campaign.totalCount).append('\n')
+                append(if (isPersian) "وضعیت: " else "Status: ").append(campaign.status).append('\n')
+                append(if (isPersian) "فاصله ارسال: " else "Delay: ").append(campaign.delayMs / 1000.0).append("s\n")
+                append(if (isPersian) "تکرار خودکار: " else "Auto-retry: ")
+                    .append(if (campaign.retryEnabled) "${campaign.maxRetries}x / ${campaign.retryIntervalSeconds}s" else "OFF")
+                    .append("\n\n")
+                for (item in items) {
+                    append("#${item.rowIndex}  ${item.phoneNumber}  [${item.status}]  attempts=${item.attemptCount}\n")
+                    if (item.lastError.isNotBlank()) append("  Error: ${item.lastError}\n")
+                    val logs = BulkAttemptLogCodec.decode(item.attemptsLogJson)
+                    for (entry in logs) {
+                        val ts = dateFmt.format(java.util.Date(entry.atMs))
+                        append("  - #${entry.attempt} ${entry.status} ($ts)${if (entry.error.isNotBlank()) " : ${entry.error}" else ""}\n")
+                    }
+                    append("  Text: ${item.messageBody.replace('\n', ' ')}\n\n")
+                }
+            }
+        }
+    }
+
+    private fun csvEscape(raw: String): String {
+        val escaped = raw.replace("\"", "\"\"")
+        return "\"$escaped\""
     }
 }

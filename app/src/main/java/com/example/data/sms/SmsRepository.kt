@@ -30,6 +30,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
+data class SmsDispatchResult(
+    val threadId: Long,
+    val localMessageId: Long
+)
+
 class SmsRepository(
     private val context: Context,
     private val smsDao: SmsDao,
@@ -38,7 +43,8 @@ class SmsRepository(
     private val senderManager: SmsSenderManager,
     private val settingsRepository: SettingsRepository,
     private val replyWatchManager: ReplyWatchManager? = null,
-    private val categorizationManagerProvider: (() -> com.example.data.ai.SmsCategorizationManager)? = null
+    private val categorizationManagerProvider: (() -> com.example.data.ai.SmsCategorizationManager)? = null,
+    private val smsRetryManagerProvider: (() -> com.example.sms.SmsRetryManager)? = null
 ) {
 
     fun observeConversations(): Flow<List<ConversationRow>> = smsDao.observeConversations()
@@ -172,7 +178,20 @@ class SmsRepository(
         address: String,
         body: String,
         existingThreadId: Long? = null
-    ): Result<Long> = withContext(Dispatchers.IO) {
+    ): Result<Long> = sendSmsMessageWithId(
+        address = address,
+        body = body,
+        existingThreadId = existingThreadId,
+        isRetryAttempt = false
+    ).map { it.threadId }
+
+    suspend fun sendSmsMessageWithId(
+        address: String,
+        body: String,
+        existingThreadId: Long? = null,
+        isRetryAttempt: Boolean = false,
+        skipAutoRetryOnFailure: Boolean = false
+    ): Result<SmsDispatchResult> = withContext(Dispatchers.IO) {
         val cleanAddress = address.trim()
         val cleanBody = body.trim()
         if (cleanAddress.isEmpty() || cleanBody.isEmpty()) {
@@ -218,13 +237,17 @@ class SmsRepository(
 
         val sendResult = senderManager.sendSms(localId, cleanAddress, cleanBody)
         if (sendResult.isFailure) {
+            val errMsg = sendResult.exceptionOrNull()?.localizedMessage ?: "SMS send failed"
             smsDao.updateDeliveryStatus(localId, DeliveryStatus.FAILED.name)
             syncThreadSummary(threadId)
-            return@withContext Result.failure(sendResult.exceptionOrNull() ?: Exception("SMS send failed"))
+            if (!isRetryAttempt && !skipAutoRetryOnFailure) {
+                runCatching { smsRetryManagerProvider?.invoke()?.onSmsFailed(localId, errMsg) }
+            }
+            return@withContext Result.failure(sendResult.exceptionOrNull() ?: Exception(errMsg))
         }
 
         syncThreadSummary(threadId)
-        Result.success(threadId)
+        Result.success(SmsDispatchResult(threadId = threadId, localMessageId = localId))
     }
 
     suspend fun handleIncomingSms(
@@ -304,6 +327,7 @@ class SmsRepository(
     ) {
         val settings = settingsRepository.getCurrentSettings()
         if (!settings.smsNotificationsEnabled) return
+        if (settings.isSenderMuted(threadId, address)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !AndroidCompat.hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
         ) {

@@ -4,7 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -37,6 +42,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -45,6 +51,7 @@ import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.NotificationAdd
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -103,6 +110,7 @@ import com.example.data.local.DeliveryStatus
 import com.example.data.preferences.SmsSortOrder
 import com.example.data.search.SearchResultItem
 import com.example.data.sms.ContactItem
+import com.example.sms.MutedSender
 import com.example.sms.ReplyWatch
 import com.example.sms.ScheduledSmsItem
 import com.example.sms.ScheduledSmsStatus
@@ -140,6 +148,9 @@ fun MessagesScreen(
     onOpenArchive: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
     onOpenBulkSms: () -> Unit = {},
+    onOpenBulkReports: () -> Unit = {},
+    mutedSenders: List<MutedSender> = emptyList(),
+    onToggleMuteSender: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> },
     replyWatches: List<ReplyWatch> = emptyList(),
     onToggleReplyWatch: (threadId: Long, address: String, displayName: String) -> Unit = { _, _, _ -> },
     scheduledSmsList: List<ScheduledSmsItem> = emptyList(),
@@ -157,6 +168,7 @@ fun MessagesScreen(
     var showContactsSheet by remember { mutableStateOf(false) }
     var showScheduledSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showFabMenu by remember { mutableStateOf(false) }
     var threadActionTarget by remember { mutableStateOf<ConversationRow?>(null) }
     var threadPendingDelete by remember { mutableStateOf<ConversationRow?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
@@ -168,12 +180,17 @@ fun MessagesScreen(
         scheduledSmsList.count { it.status == ScheduledSmsStatus.PENDING }
     }
 
+    BackHandler(enabled = showFabMenu) {
+        showFabMenu = false
+    }
+
     BackHandler(enabled = isSearchExpanded) {
         onSearchExpandedChange(false)
     }
 
     LaunchedEffect(isSearchExpanded) {
         if (isSearchExpanded) {
+            showFabMenu = false
             searchFocusRequester.requestFocus()
         }
     }
@@ -397,23 +414,130 @@ fun MessagesScreen(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SmallFloatingActionButton(
-                        onClick = onOpenBulkSms,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("bulk_sms_fab")
-                    ) {
-                        Icon(
-                            Icons.Default.Groups,
-                            contentDescription = strings.bulkSmsTitle
-                        )
+                    AnimatedVisibility(visible = showFabMenu) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    shadowElevation = 3.dp,
+                                    onClick = {
+                                        showFabMenu = false
+                                        onOpenBulkReports()
+                                    }
+                                ) {
+                                    Text(
+                                        text = strings.fabMenuBulkReports,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                SmallFloatingActionButton(
+                                    onClick = {
+                                        showFabMenu = false
+                                        onOpenBulkReports()
+                                    },
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("fab_menu_bulk_reports")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Assessment,
+                                        contentDescription = strings.fabMenuBulkReports
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    shadowElevation = 3.dp,
+                                    onClick = {
+                                        showFabMenu = false
+                                        onOpenBulkSms()
+                                    }
+                                ) {
+                                    Text(
+                                        text = strings.fabMenuBulkSms,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                SmallFloatingActionButton(
+                                    onClick = {
+                                        showFabMenu = false
+                                        onOpenBulkSms()
+                                    },
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("fab_menu_bulk_sms")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Groups,
+                                        contentDescription = strings.fabMenuBulkSms
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    shadowElevation = 3.dp,
+                                    onClick = {
+                                        showFabMenu = false
+                                        showContactsSheet = true
+                                    }
+                                ) {
+                                    Text(
+                                        text = strings.fabMenuNewSms,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                SmallFloatingActionButton(
+                                    onClick = {
+                                        showFabMenu = false
+                                        showContactsSheet = true
+                                    },
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("fab_menu_new_sms")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = strings.fabMenuNewSms
+                                    )
+                                }
+                            }
+                        }
                     }
                     ExtendedFloatingActionButton(
-                        onClick = { showContactsSheet = true },
-                        icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        text = { Text(strings.newMessage) },
+                        onClick = { showFabMenu = !showFabMenu },
+                        icon = {
+                            Icon(
+                                imageVector = if (showFabMenu) Icons.Default.Close else Icons.Default.Add,
+                                contentDescription = if (showFabMenu) strings.fabMenuClose else strings.newMessage
+                            )
+                        },
+                        text = { Text(if (showFabMenu) strings.fabMenuClose else strings.newMessage) },
                         modifier = Modifier.testTag("new_message_fab")
                     )
                 }
@@ -580,6 +704,7 @@ fun MessagesScreen(
                         val status = runCatching { DeliveryStatus.valueOf(conv.deliveryStatus) }
                             .getOrDefault(DeliveryStatus.NONE)
                         val activeWatch = replyWatches.firstOrNull { it.matchesSender(conv.threadId, conv.address) }
+                        val isMuted = mutedSenders.any { it.matches(conv.threadId, conv.address) }
 
                         Card(
                             modifier = Modifier
@@ -622,6 +747,15 @@ fun MessagesScreen(
                                                     imageVector = Icons.Default.PushPin,
                                                     contentDescription = strings.pinnedThreadsBadge,
                                                     tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                            }
+                                            if (isMuted) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.NotificationsOff,
+                                                    contentDescription = strings.senderMutedBadge,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(15.dp)
                                                 )
                                                 Spacer(Modifier.width(4.dp))
@@ -741,6 +875,17 @@ fun MessagesScreen(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 16.dp)
             )
+            if (showFabMenu) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showFabMenu = false }
+                )
+            }
             }
         }
     }
@@ -773,12 +918,30 @@ fun MessagesScreen(
     threadActionTarget?.let { conv ->
         val displayTitle = conv.contactName?.takeIf { it.isNotBlank() } ?: conv.address
         val isWatching = replyWatches.any { it.matchesSender(conv.threadId, conv.address) }
+        val isMuted = mutedSenders.any { it.matches(conv.threadId, conv.address) }
         AlertDialog(
             onDismissRequest = { threadActionTarget = null },
             title = { Text(displayTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(conv.body.take(120))
+                    FilledTonalButton(
+                        onClick = {
+                            onToggleMuteSender(conv.threadId, conv.address, displayTitle)
+                            threadActionTarget = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_toggle_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Filled.NotificationsOff else Icons.Outlined.NotificationsOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isMuted) strings.unmuteSender else strings.muteSender)
+                    }
                     FilledTonalButton(
                         onClick = {
                             onToggleReplyWatch(conv.threadId, conv.address, displayTitle)

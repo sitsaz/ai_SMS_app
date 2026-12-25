@@ -37,3 +37,6 @@ data object CategoriesRoute
 @Serializable
 data object BulkSmsRoute
 
+@Serializable
+data object BulkReportsRoute
+

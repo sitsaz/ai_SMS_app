@@ -48,12 +48,14 @@ import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.outlined.NotificationAdd
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.SuggestionChip
@@ -149,6 +151,8 @@ fun ThreadScreen(
     activeReplyWatch: ReplyWatch? = null,
     replyWatchIntervalMinutes: Int = 5,
     onToggleReplyWatch: (displayName: String) -> Unit = {},
+    isMuted: Boolean = false,
+    onToggleMute: (displayName: String) -> Unit = {},
     scheduledMessages: List<ScheduledSmsItem> = emptyList(),
     onScheduleSms: (displayName: String, body: String, scheduledAtMs: Long) -> Unit = { _, _, _ -> },
     onCancelScheduledSms: (Long) -> Unit = {},
@@ -357,6 +361,20 @@ fun ThreadScreen(
                                 )
                             }
                         }
+                    }
+                    IconButton(
+                        onClick = { onToggleMute(displayName) },
+                        modifier = Modifier.testTag("thread_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) {
+                                Icons.Filled.NotificationsOff
+                            } else {
+                                Icons.Outlined.NotificationsOff
+                            },
+                            contentDescription = if (isMuted) strings.unmuteSender else strings.muteSender,
+                            tint = if (isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     IconButton(
                         onClick = { onToggleReplyWatch(displayName) },

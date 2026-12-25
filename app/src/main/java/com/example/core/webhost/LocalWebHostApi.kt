@@ -18,6 +18,7 @@ import com.example.data.local.AiProviderType
 import com.example.data.local.AiTopicEntity
 import com.example.data.local.ArchiveRangePreset
 import com.example.data.local.BackupSyncMode
+import com.example.data.local.BulkAttemptLogCodec
 import com.example.data.local.SearchDirectionFilter
 import com.example.data.local.SearchSortOrder
 import com.example.data.local.SearchSourceFilter
@@ -27,8 +28,10 @@ import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SmsSortOrder
 import com.example.notifications.NotificationCategory
 import com.example.notifications.NotificationCategoryClassifier
+import com.example.sms.BulkCampaignOptions
 import com.example.sms.BulkSmsParser
 import com.example.sms.BulkSmsRecipient
+import com.example.sms.SmsRetryScheduler
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -216,6 +219,7 @@ class LocalWebHostApi(
                         .put("deliveryStatus", row.deliveryStatus)
                         .put("unreadCount", row.unreadCount)
                         .put("isPinned", row.isPinned)
+                        .put("isMuted", s.isSenderMuted(row.threadId, row.address))
                         .put("isReplyWatchActive", watch != null)
                         .put("hasUnreadWatchedReply", watch?.hasReceivedReply == true)
                 )
@@ -266,6 +270,7 @@ class LocalWebHostApi(
                         .put("threadId", threadId)
                         .put("address", address)
                         .put("displayName", displayName)
+                        .put("isMuted", if (address.isNotBlank()) s.isSenderMuted(threadId, address) else false)
                         .put("isReplyWatchActive", watch != null)
                         .put("hasUnreadWatchedReply", watch?.hasReceivedReply == true)
                         .put("messages", arr)
@@ -648,9 +653,28 @@ class LocalWebHostApi(
             if (recipients.isEmpty()) {
                 return HttpResponse.json(400, errorJson("No valid recipients or message body."))
             }
-            val delayMs = b.optLong("delayMs", 800L).coerceIn(0L, 10_000L)
-            val isPersian = settingsRepo.getCurrentSettings().language.resolveIsPersian()
-            container.bulkSmsManager.startSending(recipients, delayMs, isPersian)
+            val s = settingsRepo.getCurrentSettings()
+            val delayMs = b.optLong("delayMs", 800L).coerceIn(0L, 300_000L)
+            val useTextList = b.optBoolean("useTextList", false)
+            val retryEnabled = if (b.has("retryEnabled")) b.optBoolean("retryEnabled") else s.smsAutoRetryEnabled
+            val retryIntervalSeconds = b.optInt("retryIntervalSeconds", s.smsRetryIntervalSeconds).coerceIn(5, 86_400)
+            val maxRetries = b.optInt("maxRetries", s.smsMaxRetries).coerceIn(0, 10)
+            val sourceLabel = b.optString("sourceLabel", "").trim()
+                .ifEmpty { if (useTextList) "" else container.bulkSmsManager.loadedTable.value?.sourceLabel.orEmpty() }
+            val templateText = b.optString("template", "").trim()
+            val title = b.optString("title", "").trim()
+            val isPersian = s.language.resolveIsPersian()
+            val options = BulkCampaignOptions(
+                title = title,
+                sourceType = if (useTextList) "TEXT" else "FILE",
+                sourceLabel = sourceLabel,
+                templateText = templateText,
+                delayMs = delayMs,
+                retryEnabled = retryEnabled && maxRetries > 0,
+                retryIntervalSeconds = retryIntervalSeconds,
+                maxRetries = maxRetries
+            )
+            container.bulkSmsManager.startSending(recipients, delayMs, isPersian, options)
             return HttpResponse.json(
                 200,
                 JSONObject()
@@ -675,6 +699,7 @@ class LocalWebHostApi(
                 200,
                 JSONObject()
                     .put("isRunning", st.isRunning)
+                    .put("activeCampaignId", st.activeCampaignId ?: -1L)
                     .put("totalCount", st.totalCount)
                     .put("processedCount", st.processedCount)
                     .put("sentCount", st.sentCount)
@@ -697,6 +722,132 @@ class LocalWebHostApi(
                 container.bulkSmsManager.setLoadedTable(null)
             }
             return HttpResponse.json(200, okJson())
+        }
+
+        // Bulk SMS Campaign Reports & Retry Results
+        if (method == "GET" && path == "/api/bulk/campaigns") {
+            val summaries = container.bulkSmsManager.getCampaignSummariesOnce()
+            val arr = JSONArray()
+            summaries.forEach { c ->
+                arr.put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("title", c.title)
+                        .put("sourceType", c.sourceType)
+                        .put("sourceLabel", c.sourceLabel)
+                        .put("templateText", c.templateText)
+                        .put("delayMs", c.delayMs)
+                        .put("retryEnabled", c.retryEnabled)
+                        .put("retryIntervalSeconds", c.retryIntervalSeconds)
+                        .put("maxRetries", c.maxRetries)
+                        .put("totalCount", c.totalCount)
+                        .put("status", c.status)
+                        .put("startedAtMs", c.startedAtMs)
+                        .put("finishedAtMs", c.finishedAtMs)
+                        .put("deliveredCount", c.deliveredCount)
+                        .put("sentCount", c.sentCount)
+                        .put("retryingCount", c.retryingCount)
+                        .put("failedCount", c.failedCount)
+                        .put("pendingCount", c.pendingCount)
+                        .put("retriedItemCount", c.retriedItemCount)
+                )
+            }
+            return HttpResponse.json(200, JSONObject().put("campaigns", arr).toString())
+        }
+        Regex("""^/api/bulk/campaigns/(\d+)/retry-failed$""").matchEntire(path)?.let { m ->
+            if (method == "POST") {
+                val campaignId = m.groupValues[1].toLong()
+                if (container.bulkSmsManager.sendState.value.isRunning) {
+                    return HttpResponse.json(409, errorJson("Another bulk send is currently running."))
+                }
+                val isPersian = settingsRepo.getCurrentSettings().language.resolveIsPersian()
+                val retriedOk = container.bulkSmsManager.retryFailedInCampaign(campaignId, isPersian)
+                return HttpResponse.json(200, JSONObject().put("ok", true).put("sentCount", retriedOk).toString())
+            }
+        }
+        Regex("""^/api/bulk/campaigns/(\d+)/export$""").matchEntire(path)?.let { m ->
+            if (method == "GET") {
+                val campaignId = m.groupValues[1].toLong()
+                val format = req.queryParams["format"].orEmpty()
+                val asCsv = format.equals("CSV", ignoreCase = true)
+                val isPersian = settingsRepo.getCurrentSettings().language.resolveIsPersian()
+                val content = container.bulkSmsManager.exportCampaignReport(campaignId, asCsv, isPersian)
+                if (content.isEmpty()) {
+                    return HttpResponse.json(404, errorJson("Campaign report not found"))
+                }
+                val ext = if (asCsv) "csv" else "txt"
+                val fileName = "bulk_report_${campaignId}.$ext"
+                val headers = mapOf(
+                    "Cache-Control" to "no-store",
+                    "X-Content-Type-Options" to "nosniff",
+                    "Content-Disposition" to "attachment; filename=\"$fileName\""
+                )
+                return HttpResponse(
+                    statusCode = 200,
+                    statusText = "OK",
+                    contentType = if (asCsv) "text/csv; charset=utf-8" else "text/plain; charset=utf-8",
+                    bodyBytes = content.toByteArray(Charsets.UTF_8),
+                    extraHeaders = headers
+                )
+            }
+        }
+        Regex("""^/api/bulk/campaigns/(\d+)$""").matchEntire(path)?.let { m ->
+            val campaignId = m.groupValues[1].toLong()
+            if (method == "GET") {
+                val campaign = container.bulkSmsManager.getCampaignById(campaignId)
+                    ?: return HttpResponse.json(404, errorJson("Campaign not found"))
+                val items = container.bulkSmsManager.getCampaignItemsOnce(campaignId)
+                val itemsArr = JSONArray()
+                items.forEach { item ->
+                    val logArr = JSONArray()
+                    BulkAttemptLogCodec.decode(item.attemptsLogJson).forEach { e ->
+                        logArr.put(
+                            JSONObject()
+                                .put("attempt", e.attempt)
+                                .put("status", e.status)
+                                .put("error", e.error)
+                                .put("atMs", e.atMs)
+                        )
+                    }
+                    itemsArr.put(
+                        JSONObject()
+                            .put("id", item.id)
+                            .put("rowIndex", item.rowIndex)
+                            .put("phoneNumber", item.phoneNumber)
+                            .put("messageBody", item.messageBody)
+                            .put("status", item.status)
+                            .put("attemptCount", item.attemptCount)
+                            .put("maxRetries", item.maxRetries)
+                            .put("retryIntervalSeconds", item.retryIntervalSeconds)
+                            .put("nextRetryAtMs", item.nextRetryAtMs)
+                            .put("lastError", item.lastError)
+                            .put("attemptsLog", logArr)
+                            .put("updatedAtMs", item.updatedAtMs)
+                    )
+                }
+                val campJson = JSONObject()
+                    .put("id", campaign.id)
+                    .put("title", campaign.title)
+                    .put("sourceType", campaign.sourceType)
+                    .put("sourceLabel", campaign.sourceLabel)
+                    .put("templateText", campaign.templateText)
+                    .put("delayMs", campaign.delayMs)
+                    .put("retryEnabled", campaign.retryEnabled)
+                    .put("retryIntervalSeconds", campaign.retryIntervalSeconds)
+                    .put("maxRetries", campaign.maxRetries)
+                    .put("totalCount", campaign.totalCount)
+                    .put("status", campaign.status)
+                    .put("startedAtMs", campaign.startedAtMs)
+                    .put("finishedAtMs", campaign.finishedAtMs)
+                return HttpResponse.json(
+                    200,
+                    JSONObject().put("campaign", campJson).put("items", itemsArr).toString()
+                )
+            }
+            if (method == "DELETE") {
+                container.bulkSmsManager.deleteCampaign(campaignId)
+                return HttpResponse.json(200, okJson())
+            }
         }
 
         // Reply Watches
@@ -734,6 +885,41 @@ class LocalWebHostApi(
         Regex("""^/api/reply-watches/(\d+)$""").matchEntire(path)?.let { m ->
             if (method == "DELETE") {
                 container.replyWatchManager.stopWatch(m.groupValues[1].toLong())
+                return HttpResponse.json(200, okJson())
+            }
+        }
+
+        // Muted SMS Senders
+        if (method == "GET" && path == "/api/muted-senders") {
+            val s = settingsRepo.getCurrentSettings()
+            val arr = JSONArray()
+            s.mutedSmsSenders.forEach { m ->
+                arr.put(
+                    JSONObject()
+                        .put("threadId", m.threadId)
+                        .put("address", m.address)
+                        .put("displayName", m.displayName)
+                        .put("mutedAtMs", m.mutedAtMs)
+                )
+            }
+            return HttpResponse.json(200, JSONObject().put("mutedSenders", arr).toString())
+        }
+        if (method == "POST" && path == "/api/muted-senders/toggle") {
+            val b = parseJson(req.body)
+            val threadId = b.optLong("threadId", 0L)
+            val address = b.optString("address", "").trim()
+            val displayName = b.optString("displayName", address).trim().ifEmpty { address }
+            if (address.isEmpty() && threadId <= 0L) {
+                return HttpResponse.json(400, errorJson("Address or threadId required"))
+            }
+            val muted = settingsRepo.toggleMutedSender(threadId, address, displayName)
+            return HttpResponse.json(200, JSONObject().put("ok", true).put("muted", muted).toString())
+        }
+        Regex("""^/api/muted-senders/(\d+)$""").matchEntire(path)?.let { m ->
+            if (method == "DELETE") {
+                val targetId = m.groupValues[1].toLong()
+                val cur = settingsRepo.getCurrentSettings().mutedSmsSenders
+                settingsRepo.saveMutedSmsSenders(cur.filterNot { it.threadId == targetId })
                 return HttpResponse.json(200, okJson())
             }
         }
@@ -970,6 +1156,21 @@ class LocalWebHostApi(
                 settingsRepo.setReplyWatchIntervalMinutes(b.optInt("replyWatchIntervalMinutes", current.replyWatchIntervalMinutes))
             }
             if (b.has("replyWatchVibrate")) settingsRepo.setReplyWatchVibrate(b.optBoolean("replyWatchVibrate"))
+            if (b.has("smsAutoRetryEnabled") || b.has("smsRetryIntervalSeconds") || b.has("smsMaxRetries")) {
+                val enabled = if (b.has("smsAutoRetryEnabled")) b.optBoolean("smsAutoRetryEnabled") else current.smsAutoRetryEnabled
+                val intervalSec = if (b.has("smsRetryIntervalSeconds")) {
+                    b.optInt("smsRetryIntervalSeconds", current.smsRetryIntervalSeconds).coerceIn(5, 86_400)
+                } else current.smsRetryIntervalSeconds
+                val maxRetries = if (b.has("smsMaxRetries")) {
+                    b.optInt("smsMaxRetries", current.smsMaxRetries).coerceIn(0, 10)
+                } else current.smsMaxRetries
+                settingsRepo.setSmsAutoRetrySettings(enabled, intervalSec, maxRetries)
+                if (enabled) {
+                    container.smsRetryManager.scheduleNextAlarm()
+                } else {
+                    SmsRetryScheduler.cancel(context)
+                }
+            }
             if (b.optBoolean("resetQuickReplies", false)) {
                 settingsRepo.resetQuickReplyTemplates()
             } else if (b.has("quickReplies")) {
@@ -1290,6 +1491,10 @@ class LocalWebHostApi(
                 .put("blockedNotificationKeywords", blockedKws)
                 .put("replyWatchIntervalMinutes", s.replyWatchIntervalMinutes)
                 .put("replyWatchVibrate", s.replyWatchVibrate)
+                .put("smsAutoRetryEnabled", s.smsAutoRetryEnabled)
+                .put("smsRetryIntervalSeconds", s.smsRetryIntervalSeconds)
+                .put("smsMaxRetries", s.smsMaxRetries)
+                .put("mutedSendersCount", s.mutedSmsSenders.size)
                 .put("quickReplies", repliesArr)
                 // Cloud AI: never expose raw API key
                 .put("aiProviderType", s.aiProviderType.name)

@@ -1420,4 +1420,158 @@ class FeatureVerificationTest {
         }
         assertTrue(com.example.core.webhost.WebHostUtils.MAX_BODY_BYTES >= 6_000_000)
     }
+
+    @Test
+    fun mutedSenderCodec_roundTripsAndMatchesByThreadOrNormalizedPhone() {
+        val muted = com.example.sms.MutedSender(
+            threadId = 44L,
+            address = "+989123456789",
+            normalizedAddress = "9123456789",
+            displayName = "Bank Alerts",
+            mutedAtMs = 1_750_000_000_000L
+        )
+        val encoded = com.example.sms.MutedSenderCodec.encode(listOf(muted))
+        val decoded = com.example.sms.MutedSenderCodec.decode(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals(muted, decoded.first())
+
+        assertTrue(muted.matches(44L, "+1000000000"))
+        assertTrue(muted.matches(999L, "09123456789"))
+        assertFalse(muted.matches(999L, "09350000000"))
+    }
+
+    @Test
+    fun bulkSmsParser_parseCustomDelayMsHandlesPersianDigitsDecimalsAndClamping() {
+        assertEquals(2500L, com.example.sms.BulkSmsParser.parseCustomDelayMs("۲٫۵"))
+        assertEquals(1500L, com.example.sms.BulkSmsParser.parseCustomDelayMs("1,5"))
+        assertEquals(0L, com.example.sms.BulkSmsParser.parseCustomDelayMs("0"))
+        assertEquals(300_000L, com.example.sms.BulkSmsParser.parseCustomDelayMs("999"))
+        assertNull(com.example.sms.BulkSmsParser.parseCustomDelayMs("-1"))
+        assertNull(com.example.sms.BulkSmsParser.parseCustomDelayMs("abc"))
+        assertNull(com.example.sms.BulkSmsParser.parseCustomDelayMs(""))
+    }
+
+    @Test
+    fun bulkAttemptLogCodec_appendsDecodesAndCapsAtThirtyEntries() {
+        var json = "[]"
+        repeat(35) { i ->
+            json = com.example.data.local.BulkAttemptLogCodec.append(
+                rawJson = json,
+                attempt = i + 1,
+                status = if (i == 34) "DELIVERED" else "RETRYING",
+                error = "err_$i",
+                atMs = 1_000L + i
+            )
+        }
+        val decoded = com.example.data.local.BulkAttemptLogCodec.decode(json)
+        assertEquals(30, decoded.size)
+        assertEquals(6, decoded.first().attempt)
+        assertEquals(35, decoded.last().attempt)
+        assertEquals("DELIVERED", decoded.last().status)
+    }
+
+    @Test
+    fun bulkReportDao_summarizesStatusesRetriesAndCascadesDelete() = runTest {
+        val dao = db.bulkReportDao()
+        val campaignId = dao.insertCampaign(
+            com.example.data.local.BulkCampaignEntity(
+                title = "Spring Campaign",
+                sourceType = "FILE",
+                sourceLabel = "clients.xlsx",
+                templateText = "Hello {Name}",
+                delayMs = 2000L,
+                retryEnabled = true,
+                retryIntervalSeconds = 45,
+                maxRetries = 3,
+                totalCount = 4,
+                status = com.example.data.local.BulkCampaignStatus.RETRYING.name,
+                startedAtMs = 1_750_000_000_000L
+            )
+        )
+        dao.insertCampaignItems(
+            listOf(
+                com.example.data.local.BulkCampaignItemEntity(
+                    campaignId = campaignId,
+                    rowIndex = 1,
+                    phoneNumber = "09120000001",
+                    messageBody = "Hi 1",
+                    status = com.example.data.local.BulkItemStatus.DELIVERED.name,
+                    attemptCount = 1
+                ),
+                com.example.data.local.BulkCampaignItemEntity(
+                    campaignId = campaignId,
+                    rowIndex = 2,
+                    phoneNumber = "09120000002",
+                    messageBody = "Hi 2",
+                    status = com.example.data.local.BulkItemStatus.SENT.name,
+                    attemptCount = 2
+                ),
+                com.example.data.local.BulkCampaignItemEntity(
+                    campaignId = campaignId,
+                    rowIndex = 3,
+                    phoneNumber = "09120000003",
+                    messageBody = "Hi 3",
+                    status = com.example.data.local.BulkItemStatus.RETRYING.name,
+                    attemptCount = 2
+                ),
+                com.example.data.local.BulkCampaignItemEntity(
+                    campaignId = campaignId,
+                    rowIndex = 4,
+                    phoneNumber = "09120000004",
+                    messageBody = "Hi 4",
+                    status = com.example.data.local.BulkItemStatus.FAILED.name,
+                    attemptCount = 3,
+                    lastError = "No signal"
+                )
+            )
+        )
+
+        val summaries = dao.getCampaignSummariesOnce()
+        assertEquals(1, summaries.size)
+        val s = summaries.first()
+        assertEquals(1, s.deliveredCount)
+        assertEquals(1, s.sentCount)
+        assertEquals(1, s.retryingCount)
+        assertEquals(1, s.failedCount)
+        assertEquals(3, s.retriedItemCount)
+
+        dao.deleteCampaignById(campaignId)
+        assertTrue(dao.getCampaignSummariesOnce().isEmpty())
+        assertTrue(dao.getCampaignItemsOnce(campaignId).isEmpty())
+    }
+
+    @Test
+    fun webHost_exposesMuteRetryAndBulkReportFeaturesSafely() {
+        val settings = com.example.data.preferences.AppSettings(
+            aiApiKey = "secret-key-xyz",
+            webHostPin = "998877",
+            smsAutoRetryEnabled = true,
+            smsRetryIntervalSeconds = 90,
+            smsMaxRetries = 4,
+            mutedSmsSenders = listOf(
+                com.example.sms.MutedSender(
+                    threadId = 12L,
+                    address = "+989120001122",
+                    normalizedAddress = "9120001122",
+                    displayName = "Promo"
+                )
+            )
+        )
+        val json = com.example.core.webhost.LocalWebHostApi.buildSafeSettingsJson(settings)
+        assertTrue(json.getBoolean("smsAutoRetryEnabled"))
+        assertEquals(90, json.getInt("smsRetryIntervalSeconds"))
+        assertEquals(4, json.getInt("smsMaxRetries"))
+        assertEquals(1, json.getInt("mutedSendersCount"))
+        assertFalse(json.toString().contains("secret-key-xyz"))
+        assertFalse(json.toString().contains("998877"))
+
+        val html = com.example.core.webhost.LocalWebHostHtml.renderAppHtml()
+        assertTrue(html.contains("""id="threadMuteBtn""""))
+        assertTrue(html.contains("/api/muted-senders"))
+        assertTrue(html.contains("/api/bulk/campaigns"))
+        assertTrue(html.contains("""bulkDelayInput"""))
+        assertTrue(html.contains("""bulkRetryEnabled"""))
+        assertTrue(html.contains("""bulkTabReports"""))
+        assertTrue(html.contains("padding-bottom:96px"))
+    }
 }

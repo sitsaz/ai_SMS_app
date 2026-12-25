@@ -29,6 +29,7 @@ import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
 import com.example.data.preferences.AppSettings
 import com.example.data.preferences.SmsSortOrder
+import com.example.sms.MutedSender
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -291,6 +292,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun sendTestReplyWatchAlert(isPersian: Boolean) {
         viewModelScope.launch {
             container.replyWatchManager.sendTestUrgentAlert(isPersian)
+        }
+    }
+
+    fun unmuteSender(item: MutedSender) {
+        viewModelScope.launch {
+            val current = settingsRepo.getCurrentSettings().mutedSmsSenders
+            val next = current.filterNot { it.matches(item.threadId, item.address) }
+            settingsRepo.saveMutedSmsSenders(next)
+        }
+    }
+
+    fun setSmsAutoRetrySettings(enabled: Boolean, intervalSeconds: Int, maxRetries: Int) {
+        viewModelScope.launch {
+            settingsRepo.setSmsAutoRetrySettings(enabled, intervalSeconds, maxRetries)
+            if (enabled) {
+                container.smsRetryManager.scheduleNextAlarm()
+            }
         }
     }
 

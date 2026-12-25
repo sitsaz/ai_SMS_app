@@ -20,6 +20,8 @@ import com.example.data.ai.local.LocalAiMode
 import com.example.data.local.AiProviderType
 import com.example.data.local.BackupSyncMode
 import com.example.data.local.ThemeMode
+import com.example.sms.MutedSender
+import com.example.sms.MutedSenderCodec
 import com.example.sms.ReplyWatch
 import com.example.sms.ReplyWatchCodec
 import com.example.sms.ScheduledSmsCodec
@@ -96,8 +98,14 @@ data class AppSettings(
     val webHostAllowLan: Boolean = true,
     val aiAutoCategorizeEnabled: Boolean = false,
     val aiAutoCategorizeOnIncoming: Boolean = true,
-    val aiCategorizePrompt: String = SettingsRepository.DEFAULT_CATEGORIZE_PROMPT
+    val aiCategorizePrompt: String = SettingsRepository.DEFAULT_CATEGORIZE_PROMPT,
+    val mutedSmsSenders: List<MutedSender> = emptyList(),
+    val smsAutoRetryEnabled: Boolean = false,
+    val smsRetryIntervalSeconds: Int = 60,
+    val smsMaxRetries: Int = 2
 ) {
+    fun isSenderMuted(threadId: Long, address: String): Boolean =
+        mutedSmsSenders.any { it.matches(threadId, address) }
     val activeLocalModel: InstalledLocalModel?
         get() = installedLocalModels.firstOrNull { it.modelId == selectedLocalModelId }
             ?: installedLocalModels.firstOrNull()
@@ -177,6 +185,10 @@ class SettingsRepository(private val context: Context) {
         val AI_AUTO_CATEGORIZE_ENABLED = booleanPreferencesKey("ai_auto_categorize_enabled")
         val AI_AUTO_CATEGORIZE_ON_INCOMING = booleanPreferencesKey("ai_auto_categorize_on_incoming")
         val AI_CATEGORIZE_PROMPT = stringPreferencesKey("ai_categorize_prompt")
+        val MUTED_SMS_SENDERS_JSON = stringPreferencesKey("muted_sms_senders_json")
+        val SMS_AUTO_RETRY_ENABLED = booleanPreferencesKey("sms_auto_retry_enabled")
+        val SMS_RETRY_INTERVAL_SECONDS = intPreferencesKey("sms_retry_interval_seconds")
+        val SMS_MAX_RETRIES = intPreferencesKey("sms_max_retries")
     }
 
     val settingsFlow: Flow<AppSettings> = context.appSettingsDataStore.data.map { prefs ->
@@ -268,7 +280,11 @@ class SettingsRepository(private val context: Context) {
             aiAutoCategorizeEnabled = prefs[Keys.AI_AUTO_CATEGORIZE_ENABLED] ?: false,
             aiAutoCategorizeOnIncoming = prefs[Keys.AI_AUTO_CATEGORIZE_ON_INCOMING] ?: true,
             aiCategorizePrompt = prefs[Keys.AI_CATEGORIZE_PROMPT]?.takeIf { it.isNotBlank() }
-                ?: DEFAULT_CATEGORIZE_PROMPT
+                ?: DEFAULT_CATEGORIZE_PROMPT,
+            mutedSmsSenders = MutedSenderCodec.decode(prefs[Keys.MUTED_SMS_SENDERS_JSON].orEmpty()),
+            smsAutoRetryEnabled = prefs[Keys.SMS_AUTO_RETRY_ENABLED] ?: false,
+            smsRetryIntervalSeconds = (prefs[Keys.SMS_RETRY_INTERVAL_SECONDS] ?: 60).coerceIn(5, 86_400),
+            smsMaxRetries = (prefs[Keys.SMS_MAX_RETRIES] ?: 2).coerceIn(0, 10)
         )
     }
 
@@ -519,6 +535,52 @@ class SettingsRepository(private val context: Context) {
     suspend fun resetAiCategorizePrompt() {
         context.appSettingsDataStore.edit { prefs ->
             prefs.remove(Keys.AI_CATEGORIZE_PROMPT)
+        }
+    }
+
+    suspend fun saveMutedSmsSenders(items: List<MutedSender>) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.MUTED_SMS_SENDERS_JSON] = MutedSenderCodec.encode(items)
+        }
+    }
+
+    suspend fun toggleMutedSender(
+        threadId: Long,
+        address: String,
+        displayName: String
+    ): Boolean {
+        var nowMuted = false
+        context.appSettingsDataStore.edit { prefs ->
+            val current = MutedSenderCodec.decode(prefs[Keys.MUTED_SMS_SENDERS_JSON].orEmpty())
+            val existingIdx = current.indexOfFirst { it.matches(threadId, address) }
+            val updated = if (existingIdx >= 0) {
+                nowMuted = false
+                current.toMutableList().apply { removeAt(existingIdx) }
+            } else {
+                nowMuted = true
+                val norm = com.example.data.sms.ContactsRepository.normalizeNumberKey(address)
+                current + MutedSender(
+                    threadId = threadId,
+                    address = address.trim(),
+                    normalizedAddress = norm,
+                    displayName = displayName.trim().ifBlank { address.trim() },
+                    mutedAtMs = System.currentTimeMillis()
+                )
+            }
+            prefs[Keys.MUTED_SMS_SENDERS_JSON] = MutedSenderCodec.encode(updated)
+        }
+        return nowMuted
+    }
+
+    suspend fun setSmsAutoRetrySettings(
+        enabled: Boolean,
+        intervalSeconds: Int,
+        maxRetries: Int
+    ) {
+        context.appSettingsDataStore.edit { prefs ->
+            prefs[Keys.SMS_AUTO_RETRY_ENABLED] = enabled
+            prefs[Keys.SMS_RETRY_INTERVAL_SECONDS] = intervalSeconds.coerceIn(5, 86_400)
+            prefs[Keys.SMS_MAX_RETRIES] = maxRetries.coerceIn(0, 10)
         }
     }
 

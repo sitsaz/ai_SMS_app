@@ -120,6 +120,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".sms.SmsRetryReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.ACTION_PROCESS_SMS_RETRIES" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".sms.RespondViaMessageService"
             android:exported="true"

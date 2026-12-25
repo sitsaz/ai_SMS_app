@@ -45,9 +45,11 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SettingsApplications
 import androidx.compose.material.icons.filled.Sms
@@ -95,6 +97,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.core.localization.AppLanguage
+import com.example.core.localization.BiDiUtils
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.DateFormatter
 import com.example.core.localization.DateUtils
@@ -115,6 +118,7 @@ import com.example.data.preferences.SettingsRepository
 import com.example.data.preferences.SmsSortOrder
 import com.example.core.telemetry.DeviceTelemetrySnapshot
 import com.example.core.webhost.WebHostStatus
+import com.example.sms.MutedSender
 import com.example.ui.components.CreatorAttributionBanner
 import com.example.ui.components.LocalAiSettingsSection
 import com.example.ui.components.LocalWebHostSettingsSection
@@ -154,6 +158,8 @@ fun SettingsScreen(
     onReplyWatchVibrateChange: (Boolean) -> Unit = {},
     onStopReplyWatch: (Long, String) -> Unit = { _, _ -> },
     onTestReplyWatchAlert: () -> Unit = {},
+    onToggleMutedSenderRemove: (MutedSender) -> Unit = {},
+    onSaveSmsAutoRetry: (enabled: Boolean, intervalSeconds: Int, maxRetries: Int) -> Unit = { _, _, _ -> },
     onPickSmsRingtone: () -> Unit,
     onOpenSmsChannelSettings: () -> Unit,
     onRequestDefaultSms: () -> Unit,
@@ -242,6 +248,16 @@ fun SettingsScreen(
     var replyIntervalInput by remember(settings.replyWatchIntervalMinutes) {
         mutableStateOf(settings.replyWatchIntervalMinutes.toString())
     }
+    var smsRetryEnabledDraft by remember(settings.smsAutoRetryEnabled) {
+        mutableStateOf(settings.smsAutoRetryEnabled)
+    }
+    var smsRetryIntervalInput by remember(settings.smsRetryIntervalSeconds) {
+        mutableStateOf(settings.smsRetryIntervalSeconds.toString())
+    }
+    var smsRetryMaxInput by remember(settings.smsMaxRetries) {
+        mutableStateOf(settings.smsMaxRetries.toString())
+    }
+    var smsRetrySavedBanner by remember { mutableStateOf(false) }
     var categorizePromptDraft by remember(settings.aiCategorizePrompt) {
         mutableStateOf(settings.aiCategorizePrompt)
     }
@@ -664,6 +680,160 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(strings.openSystemChannelSettings)
+                }
+            }
+
+            // 3.1 Muted Senders List
+            SettingsSectionCard(
+                icon = Icons.Default.NotificationsOff,
+                title = strings.mutedSendersTitle
+            ) {
+                if (settings.mutedSmsSenders.isEmpty()) {
+                    Text(
+                        text = strings.mutedSendersEmpty,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        settings.mutedSmsSenders.forEach { muted ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("muted_sender_row_${muted.threadId}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.NotificationsOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = BiDiUtils.formatAddressOrName(muted.displayName.ifBlank { muted.address }),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = BiDiUtils.isolateLtr(muted.address),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onToggleMutedSenderRemove(muted) },
+                                        modifier = Modifier.testTag("unmute_sender_button_${muted.threadId}")
+                                    ) {
+                                        Text(strings.unmuteSender)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3.2 Auto-Retry Undelivered SMS Settings
+            SettingsSectionCard(
+                icon = Icons.Default.Replay,
+                title = strings.smsRetrySectionTitle
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.smsRetryEnabledLabel, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            strings.smsRetryHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = smsRetryEnabledDraft,
+                        onCheckedChange = { enabled ->
+                            smsRetryEnabledDraft = enabled
+                            smsRetrySavedBanner = false
+                            val interval = smsRetryIntervalInput.toIntOrNull()?.coerceIn(5, 86_400) ?: 60
+                            val maxR = smsRetryMaxInput.toIntOrNull()?.coerceIn(1, 10) ?: 2
+                            onSaveSmsAutoRetry(enabled, interval, maxR)
+                        },
+                        modifier = Modifier.testTag("sms_auto_retry_switch")
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = smsRetryIntervalInput,
+                        onValueChange = { raw ->
+                            smsRetryIntervalInput = raw.filter { it.isDigit() }.take(5)
+                            smsRetrySavedBanner = false
+                        },
+                        label = { Text(strings.smsRetryIntervalLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("sms_retry_interval_input")
+                    )
+                    OutlinedTextField(
+                        value = smsRetryMaxInput,
+                        onValueChange = { raw ->
+                            smsRetryMaxInput = raw.filter { it.isDigit() }.take(2)
+                            smsRetrySavedBanner = false
+                        },
+                        label = { Text(strings.smsRetryMaxLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("sms_retry_max_input")
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        val interval = smsRetryIntervalInput.toIntOrNull()?.coerceIn(5, 86_400) ?: 60
+                        val maxR = smsRetryMaxInput.toIntOrNull()?.coerceIn(1, 10) ?: 2
+                        smsRetryIntervalInput = interval.toString()
+                        smsRetryMaxInput = maxR.toString()
+                        onSaveSmsAutoRetry(smsRetryEnabledDraft, interval, maxR)
+                        smsRetrySavedBanner = true
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sms_retry_save_button")
+                ) {
+                    Text(if (isPersian) "ذخیره تنظیمات تکرار" else "Save Retry Settings")
+                }
+                if (smsRetrySavedBanner) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (isPersian) "تنظیمات تکرار ذخیره شد." else "Retry settings saved.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 

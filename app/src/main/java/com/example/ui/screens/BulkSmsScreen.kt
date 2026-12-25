@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,9 +30,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -37,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
@@ -76,6 +82,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +91,7 @@ import com.example.core.localization.BiDiUtils
 import com.example.core.localization.DateUtils
 import com.example.core.localization.LocalIsPersian
 import com.example.core.localization.LocalStrings
+import com.example.sms.BulkCampaignOptions
 import com.example.sms.BulkSmsParser
 import com.example.sms.BulkSmsRecipient
 import com.example.sms.BulkSmsSendState
@@ -99,11 +107,15 @@ fun BulkSmsScreen(
     loadedTable: BulkSmsTable?,
     sendState: BulkSmsSendState,
     hasSendSmsPermission: Boolean,
+    defaultRetryEnabled: Boolean = false,
+    defaultRetryIntervalSeconds: Int = 60,
+    defaultRetryMaxRetries: Int = 2,
     onRequestSmsPermissions: () -> Unit,
     onTableLoaded: (BulkSmsTable?) -> Unit,
-    onStartSend: (recipients: List<BulkSmsRecipient>, delayMs: Long) -> Unit,
+    onStartSend: (recipients: List<BulkSmsRecipient>, options: BulkCampaignOptions) -> Unit,
     onStopSend: () -> Unit,
     onClearResults: () -> Unit,
+    onOpenReports: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -118,9 +130,17 @@ fun BulkSmsScreen(
     var selectedPhoneCol by remember(loadedTable) {
         mutableIntStateOf(loadedTable?.suggestedPhoneColumnIndex ?: 0)
     }
+    var plainMessage by remember { mutableStateOf("") }
     var templateValue by remember { mutableStateOf(TextFieldValue("")) }
     var previewIndex by remember { mutableIntStateOf(0) }
-    var delayMs by remember { mutableLongStateOf(800L) }
+    var customDelayText by remember { mutableStateOf("1") }
+    var retryEnabled by remember(defaultRetryEnabled) { mutableStateOf(defaultRetryEnabled) }
+    var retryIntervalText by remember(defaultRetryIntervalSeconds) {
+        mutableStateOf(defaultRetryIntervalSeconds.toString())
+    }
+    var retryMaxText by remember(defaultRetryMaxRetries) {
+        mutableStateOf(defaultRetryMaxRetries.toString())
+    }
     var parseError by remember { mutableStateOf<String?>(null) }
     var showConfirmDialog by remember { mutableStateOf(false) }
 
@@ -163,9 +183,15 @@ fun BulkSmsScreen(
         BulkSmsParser.parsePhoneList(rawPhoneList, deduplicatePhones)
     }
 
-    val recipients = remember(mode, parsedPhones, loadedTable, selectedPhoneCol, templateValue.text, deduplicatePhones) {
+    val parsedDelayMs = remember(customDelayText) {
+        BulkSmsParser.parseCustomDelayMs(customDelayText)
+    }
+    val effectiveDelayMs = parsedDelayMs ?: 0L
+    val delayInputInvalid = customDelayText.isNotBlank() && parsedDelayMs == null
+
+    val recipients = remember(mode, parsedPhones, plainMessage, loadedTable, selectedPhoneCol, templateValue.text, deduplicatePhones) {
         if (mode == 0) {
-            BulkSmsParser.buildRecipientsFromPhoneList(parsedPhones, templateValue.text)
+            BulkSmsParser.buildRecipientsFromPhoneList(parsedPhones, plainMessage)
         } else if (loadedTable != null) {
             BulkSmsParser.buildRecipientsFromTable(
                 table = loadedTable,
@@ -209,6 +235,17 @@ fun BulkSmsScreen(
                             contentDescription = strings.back
                         )
                     }
+                },
+                actions = {
+                    IconButton(
+                        onClick = onOpenReports,
+                        modifier = Modifier.testTag("bulk_sms_reports_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Assessment,
+                            contentDescription = strings.bulkSmsReportsButton
+                        )
+                    }
                 }
             )
         }
@@ -217,11 +254,13 @@ fun BulkSmsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .navigationBarsPadding()
+                .imePadding()
         ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (!hasSendSmsPermission) {
@@ -421,7 +460,7 @@ fun BulkSmsScreen(
                     }
                 }
 
-                // Template card
+                // Message / Template card (no {} placeholders in plain Phone List mode)
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -433,66 +472,189 @@ fun BulkSmsScreen(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = strings.bulkSmsTemplateLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (mode == 1 && loadedTable != null) {
+                            if (mode == 0) {
                                 Text(
-                                    text = strings.bulkSmsPlaceholdersLabel,
+                                    text = strings.bulkSmsPlainMessageLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = strings.bulkSmsPlainModeNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp)
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = plainMessage,
+                                    onValueChange = { plainMessage = it },
+                                    placeholder = { Text(strings.bulkSmsPlainMessageHint) },
+                                    minLines = 3,
+                                    maxLines = 8,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        textDirection = TextDirection.Content
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("bulk_sms_plain_message_input")
+                                )
+                                Text(
+                                    text = DateUtils.formatNumber(plainMessage.length, isPersian),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                            } else {
+                                Text(
+                                    text = strings.bulkSmsTemplateLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (loadedTable != null) {
+                                    Text(
+                                        text = strings.bulkSmsPlaceholdersLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        loadedTable.headers.forEachIndexed { idx, header ->
+                                            AssistChip(
+                                                onClick = { insertPlaceholder(header) },
+                                                label = { Text("{$header}", maxLines = 1) },
+                                                modifier = Modifier.testTag("bulk_sms_placeholder_$idx")
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = templateValue,
+                                    onValueChange = { templateValue = it },
+                                    placeholder = { Text(strings.bulkSmsTemplateHint) },
+                                    minLines = 3,
+                                    maxLines = 8,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        textDirection = TextDirection.Content
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("bulk_sms_template_input")
+                                )
+                                Text(
+                                    text = DateUtils.formatNumber(templateValue.text.length, isPersian),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            // Custom delay input (replaces preset chips)
+                            OutlinedTextField(
+                                value = customDelayText,
+                                onValueChange = { customDelayText = it.take(8) },
+                                label = { Text(strings.bulkSmsCustomDelayLabel) },
+                                placeholder = { Text(strings.bulkSmsCustomDelayHint) },
+                                singleLine = true,
+                                isError = delayInputInvalid,
+                                supportingText = {
+                                    Text(
+                                        text = if (delayInputInvalid) {
+                                            if (isPersian) "عدد معتبر بین 0 تا 300 ثانیه وارد کنید" else "Enter a valid number between 0 and 300 seconds"
+                                        } else {
+                                            "${effectiveDelayMs / 1000.0} s (0 – 300)"
+                                        }
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("bulk_sms_delay_input")
+                            )
+                        }
+                    }
+                }
+
+                // Auto-Retry settings card for this campaign
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    loadedTable.headers.forEachIndexed { idx, header ->
-                                        AssistChip(
-                                            onClick = { insertPlaceholder(header) },
-                                            label = { Text("{$header}", maxLines = 1) },
-                                            modifier = Modifier.testTag("bulk_sms_placeholder_$idx")
+                                    Icon(
+                                        imageVector = Icons.Default.Replay,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = strings.bulkSmsRetryTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = strings.bulkSmsRetryToggle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
+                                Switch(
+                                    checked = retryEnabled,
+                                    onCheckedChange = { retryEnabled = it },
+                                    modifier = Modifier.testTag("bulk_sms_retry_switch")
+                                )
                             }
-                            OutlinedTextField(
-                                value = templateValue,
-                                onValueChange = { templateValue = it },
-                                placeholder = { Text(strings.bulkSmsTemplateHint) },
-                                minLines = 3,
-                                maxLines = 8,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    textDirection = TextDirection.Content
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("bulk_sms_template_input")
-                            )
-                            Text(
-                                text = "${DateUtils.formatNumber(templateValue.text.length, isPersian)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            // Delay selector
-                            Text(
-                                text = strings.bulkSmsDelayLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(0L to "0s", 500L to "0.5s", 800L to "0.8s", 1500L to "1.5s", 3000L to "3s").forEach { (ms, lbl) ->
-                                    FilterChip(
-                                        selected = delayMs == ms,
-                                        onClick = { delayMs = ms },
-                                        label = { Text(lbl) }
+                            if (retryEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = retryIntervalText,
+                                        onValueChange = { raw ->
+                                            retryIntervalText = raw.filter { it.isDigit() }.take(5)
+                                        },
+                                        label = { Text(strings.bulkSmsRetryIntervalSeconds, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("bulk_sms_retry_interval_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = retryMaxText,
+                                        onValueChange = { raw ->
+                                            retryMaxText = raw.filter { it.isDigit() }.take(2)
+                                        },
+                                        label = { Text(strings.bulkSmsRetryMaxAttempts, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("bulk_sms_retry_max_input")
                                     )
                                 }
                             }
@@ -625,10 +787,10 @@ fun BulkSmsScreen(
                     } else {
                         Button(
                             onClick = { showConfirmDialog = true },
-                            enabled = recipients.isNotEmpty() && hasSendSmsPermission,
+                            enabled = recipients.isNotEmpty() && hasSendSmsPermission && !delayInputInvalid,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .heightIn(min = 52.dp)
                                 .testTag("bulk_sms_send_button")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -639,20 +801,39 @@ fun BulkSmsScreen(
                         }
                     }
                     sendState.lastMessage?.let { msg ->
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onClearResults) {
-                                Text(strings.bulkSmsClearFile)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = onOpenReports,
+                                        modifier = Modifier.testTag("bulk_sms_view_report_button")
+                                    ) {
+                                        Icon(Icons.Default.Assessment, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.bulkReportsViewReport)
+                                    }
+                                    TextButton(onClick = onClearResults) {
+                                        Text(strings.bulkSmsClearFile)
+                                    }
+                                }
                             }
                         }
                     }
@@ -739,7 +920,25 @@ fun BulkSmsScreen(
                 Button(
                     onClick = {
                         showConfirmDialog = false
-                        onStartSend(recipients, delayMs)
+                        val safeInterval = retryIntervalText.toIntOrNull()?.coerceIn(5, 86_400) ?: 60
+                        val safeMax = retryMaxText.toIntOrNull()?.coerceIn(1, 10) ?: 2
+                        val opts = BulkCampaignOptions(
+                            title = if (mode == 1 && loadedTable != null) {
+                                loadedTable.sourceLabel
+                            } else if (isPersian) {
+                                "ارسال گروهی متنی (${recipients.size})"
+                            } else {
+                                "Text Bulk SMS (${recipients.size})"
+                            },
+                            sourceType = if (mode == 1) "FILE" else "TEXT",
+                            sourceLabel = if (mode == 1) loadedTable?.sourceLabel.orEmpty() else "",
+                            templateText = if (mode == 1) templateValue.text else plainMessage,
+                            delayMs = effectiveDelayMs,
+                            retryEnabled = retryEnabled,
+                            retryIntervalSeconds = safeInterval,
+                            maxRetries = safeMax
+                        )
+                        onStartSend(recipients, opts)
                     },
                     modifier = Modifier.testTag("bulk_sms_confirm_send_button")
                 ) {

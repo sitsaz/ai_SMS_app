@@ -19,9 +19,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SearchHistoryEntity::class,
         SmsThreadEntity::class,
         SmsCategoryEntity::class,
-        SmsCategoryAssignmentEntity::class
+        SmsCategoryAssignmentEntity::class,
+        SmsRetryQueueEntity::class,
+        BulkCampaignEntity::class,
+        BulkCampaignItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class SmsArchiveDatabase : RoomDatabase() {
@@ -31,6 +34,7 @@ abstract class SmsArchiveDatabase : RoomDatabase() {
     abstract fun aiTopicDao(): AiTopicDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun smsCategoryDao(): SmsCategoryDao
+    abstract fun bulkReportDao(): BulkReportDao
 
     companion object {
         @Volatile
@@ -174,6 +178,80 @@ abstract class SmsArchiveDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sms_retry_queue (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        smsLocalId INTEGER NOT NULL,
+                        threadId INTEGER NOT NULL,
+                        address TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        attemptCount INTEGER NOT NULL DEFAULT 1,
+                        maxRetries INTEGER NOT NULL DEFAULT 2,
+                        retryIntervalSeconds INTEGER NOT NULL DEFAULT 60,
+                        nextRetryAtMs INTEGER NOT NULL DEFAULT 0,
+                        status TEXT NOT NULL DEFAULT 'PENDING',
+                        lastError TEXT NOT NULL DEFAULT '',
+                        bulkCampaignId INTEGER DEFAULT NULL,
+                        bulkItemId INTEGER DEFAULT NULL,
+                        createdAtMs INTEGER NOT NULL DEFAULT 0,
+                        updatedAtMs INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_sms_retry_queue_smsLocalId ON sms_retry_queue(smsLocalId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sms_retry_queue_status_nextRetryAtMs ON sms_retry_queue(status, nextRetryAtMs)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sms_retry_queue_bulkItemId ON sms_retry_queue(bulkItemId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bulk_campaigns (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        sourceType TEXT NOT NULL,
+                        sourceLabel TEXT NOT NULL DEFAULT '',
+                        templateText TEXT NOT NULL DEFAULT '',
+                        delayMs INTEGER NOT NULL DEFAULT 800,
+                        retryEnabled INTEGER NOT NULL DEFAULT 0,
+                        retryIntervalSeconds INTEGER NOT NULL DEFAULT 60,
+                        maxRetries INTEGER NOT NULL DEFAULT 2,
+                        totalCount INTEGER NOT NULL DEFAULT 0,
+                        status TEXT NOT NULL DEFAULT 'RUNNING',
+                        startedAtMs INTEGER NOT NULL DEFAULT 0,
+                        finishedAtMs INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bulk_campaigns_startedAtMs ON bulk_campaigns(startedAtMs)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bulk_campaign_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        campaignId INTEGER NOT NULL,
+                        rowIndex INTEGER NOT NULL,
+                        phoneNumber TEXT NOT NULL,
+                        messageBody TEXT NOT NULL,
+                        lastSmsLocalId INTEGER DEFAULT NULL,
+                        status TEXT NOT NULL DEFAULT 'PENDING',
+                        attemptCount INTEGER NOT NULL DEFAULT 0,
+                        maxRetries INTEGER NOT NULL DEFAULT 0,
+                        retryIntervalSeconds INTEGER NOT NULL DEFAULT 60,
+                        nextRetryAtMs INTEGER NOT NULL DEFAULT 0,
+                        lastError TEXT NOT NULL DEFAULT '',
+                        attemptsLogJson TEXT NOT NULL DEFAULT '[]',
+                        createdAtMs INTEGER NOT NULL DEFAULT 0,
+                        updatedAtMs INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(campaignId) REFERENCES bulk_campaigns(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bulk_campaign_items_campaignId ON bulk_campaign_items(campaignId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bulk_campaign_items_lastSmsLocalId ON bulk_campaign_items(lastSmsLocalId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bulk_campaign_items_status ON bulk_campaign_items(status)")
+            }
+        }
+
         fun getInstance(context: Context): SmsArchiveDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -181,7 +259,7 @@ abstract class SmsArchiveDatabase : RoomDatabase() {
                     SmsArchiveDatabase::class.java,
                     "ai_sms_manager.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

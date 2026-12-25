@@ -50,7 +50,8 @@ class AppContainer(application: Application) {
             senderManager = smsSenderManager,
             settingsRepository = settingsRepository,
             replyWatchManager = replyWatchManager,
-            categorizationManagerProvider = { smsCategorizationManager }
+            categorizationManagerProvider = { smsCategorizationManager },
+            smsRetryManagerProvider = { smsRetryManager }
         )
     }
     val smsProviderObserver: SmsProviderObserver by lazy {
@@ -109,8 +110,21 @@ class AppContainer(application: Application) {
             aiSearchClient = aiSearchClient
         )
     }
+    val smsRetryManager: com.example.sms.SmsRetryManager by lazy {
+        com.example.sms.SmsRetryManager(
+            context = application,
+            smsDao = database.smsDao(),
+            bulkReportDao = database.bulkReportDao(),
+            settingsRepository = settingsRepository,
+            smsRepositoryProvider = { smsRepository }
+        )
+    }
     val bulkSmsManager: com.example.sms.BulkSmsManager by lazy {
-        com.example.sms.BulkSmsManager(smsRepository)
+        com.example.sms.BulkSmsManager(
+            smsRepository = smsRepository,
+            bulkReportDao = database.bulkReportDao(),
+            smsRetryManagerProvider = { smsRetryManager }
+        )
     }
     val deviceTelemetryMonitor: DeviceTelemetryMonitor by lazy {
         DeviceTelemetryMonitor(application)
@@ -173,6 +187,7 @@ class AiSmsApplication : Application() {
             runCatching { container.backupManager.ensureScheduleMatchesSettings() }
             runCatching { container.replyWatchManager.checkPendingWatchesAndRealert() }
             runCatching { container.scheduledSmsManager.dispatchDueOrReschedule() }
+            runCatching { container.smsRetryManager.processDueRetries() }
         }
     }
 }

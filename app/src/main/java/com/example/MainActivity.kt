@@ -110,8 +110,10 @@ import com.example.ui.components.DefaultSmsRestrictedDialog
 import com.example.ui.components.DeviceTelemetryHud
 import com.example.ui.components.SmsPermissionRationaleDialog
 import com.example.ui.components.SmsPermissionSettingsDialog
+import com.example.sms.BulkCampaignOptions
 import com.example.ui.navigation.AIChatRoute
 import com.example.ui.navigation.ArchiveRoute
+import com.example.ui.navigation.BulkReportsRoute
 import com.example.ui.navigation.BulkSmsRoute
 import com.example.ui.navigation.CategoriesRoute
 import com.example.ui.navigation.MessagesRoute
@@ -121,6 +123,7 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.ThreadRoute
 import com.example.ui.screens.AIChatScreen
 import com.example.ui.screens.ArchiveScreen
+import com.example.ui.screens.BulkReportsScreen
 import com.example.ui.screens.BulkSmsScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.MessagesScreen
@@ -203,6 +206,7 @@ private fun AiSmsManagerRoot(
     val contacts by mainVm.contacts.collectAsStateWithLifecycle()
     val notifications by mainVm.notifications.collectAsStateWithLifecycle()
     val replyWatches by mainVm.replyWatches.collectAsStateWithLifecycle()
+    val mutedSmsSenders by mainVm.mutedSmsSenders.collectAsStateWithLifecycle()
     val scheduledSmsList by mainVm.scheduledSmsList.collectAsStateWithLifecycle()
     val isSyncing by mainVm.isSyncing.collectAsStateWithLifecycle()
     val systemStatus by mainVm.systemStatus.collectAsStateWithLifecycle()
@@ -257,6 +261,8 @@ private fun AiSmsManagerRoot(
     }
     val bulkLoadedTable by bulkSmsManager.loadedTable.collectAsStateWithLifecycle()
     val bulkSendState by bulkSmsManager.sendState.collectAsStateWithLifecycle()
+    val bulkCampaignSummaries by bulkSmsManager.observeCampaignSummaries()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val clipboard = LocalClipboardManager.current
 
     var selectedNotificationDetail by remember { mutableStateOf<SearchResultItem?>(null) }
@@ -697,7 +703,8 @@ private fun AiSmsManagerRoot(
     val isInSubScreen = currentDest?.hasRoute<ThreadRoute>() == true ||
         currentDest?.hasRoute<ArchiveRoute>() == true ||
         currentDest?.hasRoute<CategoriesRoute>() == true ||
-        currentDest?.hasRoute<BulkSmsRoute>() == true
+        currentDest?.hasRoute<BulkSmsRoute>() == true ||
+        currentDest?.hasRoute<BulkReportsRoute>() == true
     val showTelemetryHud = settings.isLocalAiReady && telemetrySnapshot.latest != null
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -751,6 +758,17 @@ private fun AiSmsManagerRoot(
                         onOpenArchive = { navController.navigate(ArchiveRoute) },
                         onOpenCategories = { navController.navigate(CategoriesRoute) },
                         onOpenBulkSms = { navController.navigate(BulkSmsRoute) },
+                        onOpenBulkReports = { navController.navigate(BulkReportsRoute) },
+                        mutedSenders = mutedSmsSenders,
+                        onToggleMuteSender = { tid, addr, name ->
+                            mainVm.toggleMuteSender(tid, addr, name) { muted ->
+                                Toast.makeText(
+                                    context,
+                                    if (muted) strings.senderMutedToast else strings.senderUnmutedToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
                         replyWatches = replyWatches,
                         onToggleReplyWatch = { tid, addr, name ->
                             mainVm.toggleReplyWatch(tid, addr, name) { enabled ->
@@ -1044,6 +1062,8 @@ private fun AiSmsManagerRoot(
                             settingsVm.sendTestReplyWatchAlert(isPersian)
                             Toast.makeText(context, strings.waitForReplyTestSentToast, Toast.LENGTH_SHORT).show()
                         },
+                        onToggleMutedSenderRemove = settingsVm::unmuteSender,
+                        onSaveSmsAutoRetry = settingsVm::setSmsAutoRetrySettings,
                         onPickSmsRingtone = launchRingtonePicker,
                         onOpenSmsChannelSettings = {
                             AndroidCompat.ensureSmsNotificationChannel(
@@ -1265,6 +1285,16 @@ private fun AiSmsManagerRoot(
                                 ).show()
                             }
                         },
+                        isMuted = mutedSmsSenders.any { it.matches(route.threadId, route.address) },
+                        onToggleMute = { name ->
+                            mainVm.toggleMuteSender(route.threadId, route.address, name) { muted ->
+                                Toast.makeText(
+                                    context,
+                                    if (muted) strings.senderMutedToast else strings.senderUnmutedToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
                         scheduledMessages = remember(scheduledSmsList, route.threadId, route.address) {
                             scheduledSmsList.filter {
                                 it.threadId == route.threadId || it.address == route.address
@@ -1325,13 +1355,33 @@ private fun AiSmsManagerRoot(
                         loadedTable = bulkLoadedTable,
                         sendState = bulkSendState,
                         hasSendSmsPermission = systemStatus.hasSendSmsPermission,
+                        defaultRetryEnabled = settings.smsAutoRetryEnabled,
+                        defaultRetryIntervalSeconds = settings.smsRetryIntervalSeconds,
+                        defaultRetryMaxRetries = settings.smsMaxRetries,
                         onRequestSmsPermissions = requestAllNeededPermissions,
                         onTableLoaded = bulkSmsManager::setLoadedTable,
-                        onStartSend = { recipients, delayMs ->
-                            bulkSmsManager.startSending(recipients, delayMs, isPersian)
+                        onStartSend = { recipients, options ->
+                            bulkSmsManager.startSending(
+                                recipients = recipients,
+                                delayMs = options.delayMs,
+                                isPersian = isPersian,
+                                options = options
+                            )
                         },
                         onStopSend = bulkSmsManager::cancelSending,
                         onClearResults = bulkSmsManager::clearResults,
+                        onOpenReports = { navController.navigate(BulkReportsRoute) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<BulkReportsRoute> {
+                    BulkReportsScreen(
+                        campaigns = bulkCampaignSummaries,
+                        observeItems = { cid -> bulkSmsManager.observeCampaignItems(cid) },
+                        onRetryFailedNow = { cid -> bulkSmsManager.retryFailedInCampaign(cid, isPersian) },
+                        onDeleteCampaign = { cid -> bulkSmsManager.deleteCampaign(cid) },
+                        onExportReport = { cid, asCsv -> bulkSmsManager.exportCampaignReport(cid, asCsv, isPersian) },
                         onBack = { navController.popBackStack() }
                     )
                 }
